@@ -300,6 +300,19 @@ const RETENTION_MS: Record<Exclude<RetentionWindow, "all">, number> = {
   "90d": 90 * 86_400_000,
 };
 
+/**
+ * Cutoff timestamp for a retention window at `now`, or `null` for `"all"`.
+ * Shared with the API client so it can stop paginating once the scheduler's
+ * `updated_at DESC` ordering crosses the window boundary.
+ */
+export function retentionCutoffMs(
+  window: RetentionWindow,
+  now: number,
+): number | null {
+  if (window === "all") return null;
+  return now - RETENTION_MS[window];
+}
+
 function lastActivityMs(v: VM): number {
   const t = (s: string | null) =>
     s ? new Date(s).getTime() : Number.NEGATIVE_INFINITY;
@@ -321,7 +334,7 @@ export function applyRetentionWindow(
   now: number,
 ): VM[] {
   if (window === "all") return vms;
-  const cutoff = now - RETENTION_MS[window];
+  const cutoff = retentionCutoffMs(window, now)!;
   return vms.filter((v) => lastActivityMs(v) >= cutoff);
 }
 

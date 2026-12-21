@@ -6,6 +6,7 @@ import type { ApiVmRow, VM } from "@/api/types";
 function makeRow(overrides?: Partial<ApiVmRow>): ApiVmRow {
   return {
     vm_hash: "vm-1",
+    name: null,
     vm_type: "instance",
     allocated_node: null,
     allocated_at: null,
@@ -32,6 +33,12 @@ function makeRow(overrides?: Partial<ApiVmRow>): ApiVmRow {
 }
 
 describe("transformVm", () => {
+  it("maps the scheduler-provided name", () => {
+    const vm = transformVm(makeRow({ name: "my-vm" }));
+    expect(vm.name).toBe("my-vm");
+    expect(transformVm(makeRow()).name).toBeNull();
+  });
+
   it("maps the four new fields verbatim", () => {
     const vm = transformVm(
       makeRow({
@@ -66,7 +73,7 @@ describe("overview totalVMs window rule", () => {
   const daysAgo = (n: number) => new Date(NOW - n * 86_400_000).toISOString();
   const vm = (over: Partial<VM>): VM =>
     ({
-      hash: "h", type: "instance", allocatedNode: null, observedNodes: [],
+      hash: "h", name: null, type: "instance", allocatedNode: null, observedNodes: [],
       status: "dispatched", requirements: { vcpus: 1, memoryMb: 1, diskMb: 1 },
       paymentStatus: null, updatedAt: daysAgo(1), allocatedAt: null,
       lastObservedAt: daysAgo(1), paymentType: null, gpuRequirements: [],

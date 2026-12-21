@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
@@ -16,16 +23,26 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { AppMark } from "@/components/app-mark";
 import { MobileMenu } from "@/components/mobile-menu";
 import { NavIcon } from "@/components/nav-icon";
+import { RouteLoading } from "@/components/route-loading";
 import { useMobileMenu } from "@/hooks/use-mobile-menu";
 import { ACTIVE_APP_ID, APPS } from "@/config/apps";
 import { NAV_SECTIONS } from "@/config/nav";
 import { routeTitle } from "@/lib/route-title";
+import { normalizePath, pathsMatch } from "@/lib/navigation-pending";
 import { CURRENT_VERSION } from "@/changelog";
 import { getCreditExpenses, getNodeState } from "@/api/client";
 import {
   RANGE_SECONDS,
   getStableExpenseRange,
 } from "@/hooks/use-credit-expenses";
+
+const PENDING_LOADER_DELAY_MS = 120;
+const PENDING_NAV_TIMEOUT_MS = 20_000;
+
+type PendingNav = {
+  href: string;
+  from: string;
+};
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -38,10 +55,52 @@ export function AppShell({ children }: { children: ReactNode }) {
     close: closeMenu,
     toggle: toggleMenu,
   } = useMobileMenu();
+  const [pendingNav, setPendingNav] = useState<PendingNav | null>(null);
+  const [showRouteLoading, setShowRouteLoading] = useState(false);
+
+  // A pending click is active only while we're still on the route it started
+  // from; once the router commits any new pathname we drop the loading screen.
+  const pendingActive =
+    pendingNav != null &&
+    normalizePath(pathname) === normalizePath(pendingNav.from) &&
+    !pathsMatch(pathname, pendingNav.href);
+  const activePath = pendingActive ? pendingNav.href : pathname;
+  const loadingHref =
+    showRouteLoading && pendingActive ? pendingNav.href : null;
 
   useEffect(() => {
     mainRef.current?.scrollTo(0, 0);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!pendingNav) return;
+    if (normalizePath(pathname) !== normalizePath(pendingNav.from)) {
+      setPendingNav(null);
+      setShowRouteLoading(false);
+    }
+  }, [pathname, pendingNav]);
+
+  useEffect(() => {
+    if (!pendingNav) {
+      setShowRouteLoading(false);
+      return;
+    }
+    if (showRouteLoading) return;
+    const timer = setTimeout(() => {
+      mainRef.current?.scrollTo(0, 0);
+      setShowRouteLoading(true);
+    }, PENDING_LOADER_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [pendingNav, showRouteLoading]);
+
+  useEffect(() => {
+    if (!pendingNav) return;
+    const timer = setTimeout(() => {
+      setPendingNav(null);
+      setShowRouteLoading(false);
+    }, PENDING_NAV_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [pendingNav]);
 
   const handleSidebarToggle = useCallback(() => {
     if (
@@ -55,11 +114,30 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [toggle, toggleMenu]);
 
   const isActive = useCallback(
-    (href: string): boolean => {
-      if (href === "/") return pathname === "/";
-      return pathname.startsWith(href);
+    (href: string): boolean => pathsMatch(activePath, href),
+    [activePath],
+  );
+
+  // Acknowledge menu clicks immediately: highlight the target nav item, close
+  // the mobile menu, and show the route loading screen shortly after if the
+  // router hasn't committed yet. Normal Link navigation still runs untouched.
+  const handleNavClick = useCallback(
+    (href: string, event: MouseEvent<HTMLAnchorElement>) => {
+      if (event.defaultPrevented) return;
+      if (
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      if (pathsMatch(pathname, href)) return;
+      closeMenu();
+      setPendingNav({ href, from: pathname });
     },
-    [pathname],
+    [pathname, closeMenu],
   );
 
   // Warm the credits query cache when the user signals intent to navigate.
@@ -106,7 +184,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               active={isActive(item.href)}
               {...prefetchProps}
             >
-              <Link href={item.href}>{item.label}</Link>
+              <Link
+                href={item.href}
+                onClick={(e) => handleNavClick(item.href, e)}
+              >
+                {item.label}
+              </Link>
             </NavItem>
           );
         })}
@@ -153,7 +236,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   className="hidden md:inline-flex"
                 />
               }
-              fallbackTitle={routeTitle(pathname)}
+              fallbackTitle={routeTitle(loadingHref ?? pathname)}
               className="bg-transparent [&_.truncate]:text-xs [&_.truncate]:text-muted-foreground"
             />
             <SidebarToggle
@@ -164,7 +247,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               ref={mainRef}
               className="relative flex-1 overflow-x-clip overflow-y-auto p-4 md:p-6"
             >
-              {children}
+              {loadingHref ? (
+                <RouteLoading href={loadingHref} />
+              ) : (
+                children
+              )}
             </main>
           </div>
         </div>

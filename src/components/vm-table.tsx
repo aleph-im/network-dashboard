@@ -15,10 +15,10 @@ import { Checkbox } from "@aleph-front/ds/checkbox";
 import { Slider } from "@aleph-front/ds/slider";
 import { Input } from "@aleph-front/ds/input";
 import { Skeleton } from "@aleph-front/ds/ui/skeleton";
+import { Spinner } from "@aleph-front/ds/ui/spinner";
 import { usePagination } from "@/hooks/use-pagination";
 import { TablePagination } from "@/components/table-pagination";
-import { useVMs } from "@/hooks/use-vms";
-import { useVMMessageInfo } from "@/hooks/use-vm-creation-times";
+import { useVMs, useVMLookup } from "@/hooks/use-vms";
 import { useDebounce } from "@/hooks/use-debounce";
 import { FilterToolbar } from "@/components/filter-toolbar";
 import { FilterPanel } from "@/components/filter-panel";
@@ -38,7 +38,7 @@ import {
 import { applySort, type SortDirection } from "@/lib/sort";
 import { VM_STATUS_VARIANT } from "@/lib/status-map";
 import { relativeTime } from "@/lib/format";
-import type { AlephMessageInfo, VM, VmStatus, VmType } from "@/api/types";
+import type { VM, VmFilters, VmStatus, VmType } from "@/api/types";
 
 const STATUS_PILLS: { value: VmStatus | undefined; label: string; tooltip?: string }[] = [
   { value: undefined, label: "All" },
@@ -100,14 +100,11 @@ const PAYMENT_OPTIONS: {
   },
 ];
 
-const VM_BASE_SEARCH_FIELDS = (v: VM) => [v.hash, v.allocatedNode];
+const VM_BASE_SEARCH_FIELDS = (v: VM) => [v.hash, v.allocatedNode, v.name];
 
 const COMPACT_HIDDEN_HEADERS = new Set(["Type", "Node", "Last Updated"]);
 
-function buildColumns(
-  msgInfo: Map<string, AlephMessageInfo> | undefined,
-  compact?: boolean,
-): Column<VM>[] {
+function buildColumns(compact?: boolean): Column<VM>[] {
   const all: Column<VM>[] = [
   {
     header: "Status",
@@ -130,7 +127,6 @@ function buildColumns(
         startChars={8}
         endChars={8}
         size="sm"
-        {...(msgInfo?.get(r.hash)?.explorerUrl ? { href: msgInfo.get(r.hash)!.explorerUrl } : {})}
       />
     ),
     sortable: true,
@@ -138,28 +134,25 @@ function buildColumns(
   },
   {
     header: "Name",
-    accessor: (r) => {
-      const name = msgInfo?.get(r.hash)?.name;
-      return (
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-          {name ? (
-            <span className="text-sm">{name}</span>
-          ) : (
-            <span className="text-xs text-muted-foreground">{"\u2014"}</span>
-          )}
-          {r.requiresConfidential && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <ShieldCheck size={14} weight="fill" className="shrink-0 text-primary-400" />
-              </TooltipTrigger>
-              <TooltipContent>Requires confidential computing</TooltipContent>
-            </Tooltip>
-          )}
-        </span>
-      );
-    },
+    accessor: (r) => (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+        {r.name ? (
+          <span className="text-sm">{r.name}</span>
+        ) : (
+          <span className="text-xs text-muted-foreground">{"\u2014"}</span>
+        )}
+        {r.requiresConfidential && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <ShieldCheck size={14} weight="fill" className="shrink-0 text-primary-400" />
+            </TooltipTrigger>
+            <TooltipContent>Requires confidential computing</TooltipContent>
+          </Tooltip>
+        )}
+      </span>
+    ),
     sortable: true,
-    sortValue: (r) => msgInfo?.get(r.hash)?.name ?? "",
+    sortValue: (r) => r.name ?? "",
   },
   {
     header: "Type",
@@ -283,18 +276,38 @@ export function VMTable({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [advanced, setAdvanced] = useState<VmAdvancedFilters>({});
 
-  // Data — fetch full dataset (or owner-filtered subset when valid)
-  const { data: allVms, isLoading } = useVMs(
-    validOwner ? { owner: validOwner } : undefined,
-  );
-  const hashes = useMemo(() => (allVms ?? []).map((v) => v.hash), [allVms]);
-  const { data: messageInfo } = useVMMessageInfo(hashes);
+  const trimmedQuery = debouncedQuery.trim();
 
-  // Slider extents derived from data — power-of-2 ceilings so the slider
-  // always covers the full fleet, even as VM requirements grow over time.
+  // Data — retention-bounded browse dataset (or all-time owner subset when
+  // valid). Search bypasses the window: recent matches are found client-side,
+  // and when the bounded set has none we fall back to the server-side
+  // hash/name/node lookup across all time.
+  const queryFilters: VmFilters = validOwner
+    ? { owner: validOwner }
+    : { retention };
+  const { data: loadedVms, isLoading: vmsLoading } = useVMs(queryFilters);
+
+  const clientSearchMatches = useMemo(
+    () =>
+      trimmedQuery
+        ? textSearch(loadedVms ?? [], debouncedQuery, VM_BASE_SEARCH_FIELDS)
+        : (loadedVms ?? []),
+    [loadedVms, debouncedQuery, trimmedQuery],
+  );
+  const needsLookup =
+    trimmedQuery !== "" && validOwner === "" && clientSearchMatches.length === 0;
+  const { data: lookupVms, isLoading: lookupLoading } = useVMLookup(
+    trimmedQuery,
+    needsLookup,
+  );
+  const isLoading = vmsLoading || (needsLookup && lookupLoading && !lookupVms);
+  const allVms = needsLookup ? (lookupVms ?? []) : (loadedVms ?? []);
+
+  // Slider extents stay anchored to the loaded browse dataset (not the small
+  // lookup result set) — power-of-2 ceilings so the sliders cover the fleet.
   const filterMaxes = useMemo(
-    () => computeVmFilterMaxes(allVms ?? []),
-    [allVms],
+    () => computeVmFilterMaxes(loadedVms ?? lookupVms ?? []),
+    [loadedVms, lookupVms],
   );
 
   const activeAdvancedCount = [
@@ -321,20 +334,15 @@ export function VMTable({
   // surface regardless of how recently it was active. Advanced filters like
   // GPU/vCPU ranges are browse-refinement, not lookup, so they stay inside the
   // window.
-  const hasLookupQuery =
-    debouncedQuery.trim() !== "" || validOwner !== "";
+  const hasLookupQuery = trimmedQuery !== "" || validOwner !== "";
 
   // Filter pipeline
   const { displayedRows, filteredCounts, unfilteredCounts } =
     useMemo(() => {
-      const all = allVms ?? [];
+      const all = allVms;
       const uCounts = countByStatus(all, (v) => v.status);
 
-      const vmSearchFields = (v: VM) => [
-        ...VM_BASE_SEARCH_FIELDS(v),
-        messageInfo?.get(v.hash)?.name,
-      ];
-      const afterSearch = textSearch(all, debouncedQuery, vmSearchFields);
+      const afterSearch = textSearch(all, debouncedQuery, VM_BASE_SEARCH_FIELDS);
       const afterAdvanced = applyVmAdvancedFilters(
         afterSearch,
         advanced,
@@ -358,11 +366,11 @@ export function VMTable({
         filteredCounts: fCounts,
         unfilteredCounts: uCounts,
       };
-    }, [allVms, debouncedQuery, validOwner, hasLookupQuery, retention, advanced, statusFilter, messageInfo, filterMaxes]);
+    }, [allVms, debouncedQuery, validOwner, hasLookupQuery, retention, advanced, statusFilter, filterMaxes]);
 
   const tableColumns = useMemo(
-    () => buildColumns(messageInfo, compact),
-    [messageInfo, compact],
+    () => buildColumns(compact),
+    [compact],
   );
 
   const sortedRows = useMemo(
@@ -486,7 +494,11 @@ export function VMTable({
 
   if (isLoading) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-3" role="status" aria-label="Loading VMs">
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner className="size-4" />
+          Loading virtual machines…
+        </p>
         {Array.from({ length: 8 }, (_, i) => (
           <Skeleton key={i} className="h-12 w-full" />
         ))}

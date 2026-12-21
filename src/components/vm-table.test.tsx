@@ -16,6 +16,7 @@ import type { VM } from "@/api/types";
 
 const makeVm = (overrides: Partial<VM> = {}): VM => ({
   hash: "vm_hash_001",
+  name: null,
   type: "micro_vm",
   allocatedNode: null,
   observedNodes: [],
@@ -43,18 +44,19 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-// Stub the VM-fetching hook so we can assert filter shape without network.
+// Stub the VM-fetching hooks so we can assert filter shape without network.
 const useVMsMock = vi.fn((_filters?: unknown) => ({
   data: [] as VM[],
   isLoading: false,
 }));
+const useVMLookupMock = vi.fn((_query: string, _enabled: boolean) => ({
+  data: undefined as VM[] | undefined,
+  isLoading: false,
+}));
 vi.mock("@/hooks/use-vms", () => ({
   useVMs: (filters?: unknown) => useVMsMock(filters),
-}));
-
-// useVMMessageInfo would otherwise try to fetch — stub it inert.
-vi.mock("@/hooks/use-vm-creation-times", () => ({
-  useVMMessageInfo: () => ({ data: undefined }),
+  useVMLookup: (query: string, enabled: boolean) =>
+    useVMLookupMock(query, enabled),
 }));
 
 function renderWithQuery(ui: ReactElement) {
@@ -93,10 +95,10 @@ describe("VMTable — owner filter", () => {
       vi.advanceTimersByTime(500);
     });
 
-    // useVMs was called, but never with an owner filter — the value is
-    // still invalid.
+    // useVMs is called with the default retention window, never with an
+    // owner filter — the value is still invalid.
     const lastCall = useVMsMock.mock.calls.at(-1);
-    expect(lastCall?.[0]).toBeUndefined();
+    expect(lastCall?.[0]).toEqual({ retention: "7d" });
   });
 
   it("passes owner to useVMs and writes ?owner= once the address is valid", async () => {
@@ -141,6 +143,8 @@ describe("VMTable — retention window", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     replaceMock.mockReset();
     useVMsMock.mockReset();
+    useVMLookupMock.mockReset();
+    useVMLookupMock.mockReturnValue({ data: undefined, isLoading: false });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -192,5 +196,63 @@ describe("VMTable — retention window", () => {
     useVMsMock.mockReturnValue({ data: [stale], isLoading: false });
     renderWithQuery(<VMTable onSelectVM={() => {}} initialRetention="all" />);
     expect(screen.getByText("unscheduled")).toBeInTheDocument();
+    expect(useVMsMock.mock.calls.at(-1)?.[0]).toEqual({ retention: "all" });
+  });
+
+  it("falls back to the server lookup when an out-of-window match isn't loaded", async () => {
+    const recent = makeVm({
+      hash: "recenthash00000000",
+      name: "recent-vm",
+      status: "dispatched",
+      lastObservedAt: daysAgo(1),
+      updatedAt: daysAgo(1),
+    });
+    const old = makeVm({
+      hash: "oldlookuphash0000",
+      name: "old-vm",
+      status: "unscheduled",
+      lastObservedAt: daysAgo(120),
+      updatedAt: daysAgo(120),
+    });
+    useVMsMock.mockReturnValue({ data: [recent], isLoading: false });
+    useVMLookupMock.mockImplementation((query: string, enabled: boolean) =>
+      enabled && query === old.hash
+        ? { data: [old], isLoading: false }
+        : { data: undefined, isLoading: false },
+    );
+
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithQuery(<VMTable onSelectVM={() => {}} />);
+
+    expect(screen.queryByText("old-vm")).toBeNull();
+    const search = screen.getByPlaceholderText("Search hash, name, node...");
+    await user.type(search, old.hash);
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(screen.getByText("old-vm")).toBeInTheDocument();
+    expect(useVMLookupMock).toHaveBeenLastCalledWith(old.hash, true);
+  });
+
+  it("searches the scheduler-provided VM name client-side without a lookup", async () => {
+    const named = makeVm({
+      hash: "namedhash00000000",
+      name: "my-special-vm",
+      status: "dispatched",
+      lastObservedAt: daysAgo(1),
+      updatedAt: daysAgo(1),
+    });
+    useVMsMock.mockReturnValue({ data: [named], isLoading: false });
+
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithQuery(<VMTable onSelectVM={() => {}} />);
+
+    const search = screen.getByPlaceholderText("Search hash, name, node...");
+    await user.type(search, "special");
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(screen.getByText("my-special-vm")).toBeInTheDocument();
+    expect(useVMLookupMock).not.toHaveBeenCalledWith("special", true);
   });
 });

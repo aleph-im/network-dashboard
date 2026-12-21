@@ -20,6 +20,7 @@ const useNodesMock = vi.mocked(useNodes);
 
 function makeVm(overrides: Partial<VM> & Pick<VM, "hash" | "status">): VM {
   return {
+    name: null,
     type: "instance",
     allocatedNode: null,
     observedNodes: [],
@@ -50,6 +51,7 @@ function wrapper({ children }: { children: ReactNode }) {
 
 describe("useIssues — migrating exclusion", () => {
   it("does not include migrating VMs in issueVMs", () => {
+    useVMsMock.mockClear();
     useVMsMock.mockReturnValue({
       data: [
         makeVm({ hash: "vm-mig", status: "migrating" }),
@@ -66,6 +68,10 @@ describe("useIssues — migrating exclusion", () => {
     const hashes = result.current.issueVMs.map((v) => v.hash);
     expect(hashes).toContain("vm-orphan");
     expect(hashes).not.toContain("vm-mig");
+    // Only discrepancy statuses are fetched from the scheduler.
+    expect(useVMsMock).toHaveBeenCalledWith({
+      status: ["orphaned", "missing", "unschedulable", "duplicated", "misplaced"],
+    });
   });
 });
 

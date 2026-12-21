@@ -60,7 +60,9 @@ export function useNetworkGraph(): UseNetworkGraphResult {
     return map;
   }, [nodesData]);
 
-  const { data: vmsData } = useVMs();
+  // Only active migrations feed the always-on migration edges — fetch just
+  // that status server-side instead of the whole VM list.
+  const { data: vmsData } = useVMs({ status: "migrating" });
   const migrations = useMemo<VM[]>(() => {
     if (!vmsData) return [];
     return vmsData.filter(

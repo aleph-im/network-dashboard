@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getVMs, getCreditExpenses, getExecutionExpenses } from "@/api/client";
+import {
+  getVMs,
+  getVMsBySearch,
+  getCreditExpenses,
+  getExecutionExpenses,
+} from "@/api/client";
 import type { PaginatedResponse, ApiVmRow } from "@/api/types";
 
 function emptyPage(): PaginatedResponse<ApiVmRow> {
@@ -12,6 +17,37 @@ function emptyPage(): PaginatedResponse<ApiVmRow> {
       total_items: 0,
       total_pages: 1,
     },
+  };
+}
+
+function vmRow(
+  hash: string,
+  updatedAt: string,
+): ApiVmRow {
+  return {
+    vm_hash: hash,
+    name: null,
+    vm_type: "instance",
+    allocated_node: null,
+    allocated_at: null,
+    observed_nodes: [],
+    last_observed_at: null,
+    status: "unscheduled",
+    requirements_vcpus: null,
+    requirements_memory_mb: null,
+    requirements_disk_mb: null,
+    payment_type: null,
+    payment_status: null,
+    updated_at: updatedAt,
+    requires_confidential: false,
+    gpu_requirements: [],
+    cpu_architecture: null,
+    cpu_vendor: null,
+    cpu_features: [],
+    scheduling_status: null,
+    migration_target: null,
+    migration_started_at: null,
+    owner: null,
   };
 }
 
@@ -32,6 +68,7 @@ describe("getVMs URL construction", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
@@ -84,6 +121,133 @@ describe("getVMs URL construction", () => {
     await getVMs({ owner: "" });
     const url = new URL(lastUrl());
     expect(url.searchParams.has("owners")).toBe(false);
+  });
+
+  it("joins multiple statuses into one comma-separated param", async () => {
+    await getVMs({ status: ["orphaned", "duplicated", "missing"] });
+    const url = new URL(lastUrl());
+    expect(url.searchParams.get("status")).toBe(
+      "orphaned,duplicated,missing",
+    );
+  });
+
+  it("appends sender= when sender is set", async () => {
+    await getVMs({ sender: "0xwallet" });
+    const url = new URL(lastUrl());
+    expect(url.searchParams.get("sender")).toBe("0xwallet");
+  });
+
+  it("stops retention-bounded pagination once a wave is past the cutoff", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-21T12:00:00Z"));
+    const totalPages = 80;
+    const cutoff = Date.parse("2026-12-14T12:00:00Z");
+    const pageData = (page: number) => {
+      const ts = cutoff + (41 - page) * 86_400_000;
+      return {
+        items: [vmRow(`vm-${page}`, new Date(ts).toISOString())],
+        pagination: {
+          page,
+          page_size: 200,
+          total_items: totalPages * 200,
+          total_pages: totalPages,
+        },
+      };
+    };
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      const page = Number(url.searchParams.get("page"));
+      return new Response(JSON.stringify(pageData(page)), { status: 200 });
+    });
+
+    const vms = await getVMs({ retention: "7d" });
+
+    // First wave is 50 pages: page 50's newest row is already older than the
+    // cutoff, so pages 51+ are never requested.
+    expect(fetchSpy).toHaveBeenCalledTimes(50);
+    const requestedPages = fetchSpy.mock.calls.map((call) =>
+      Number(new URL(String(call[0])).searchParams.get("page")),
+    );
+    expect(Math.max(...requestedPages)).toBe(50);
+    expect(requestedPages).not.toContain(51);
+    // Client-side window filter trims the over-fetched tail rows.
+    const hashes = vms.map((v) => v.hash);
+    expect(hashes).not.toContain("vm-42");
+    expect(hashes).toContain("vm-1");
+    vi.useRealTimers();
+  });
+
+  it("fetches a second wave when the cutoff lies beyond the first batch", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-21T12:00:00Z"));
+    const totalPages = 120;
+    const cutoff = Date.parse("2026-11-21T12:00:00Z");
+    const pageData = (page: number) => ({
+      items: [
+        vmRow(
+          `vm-${page}`,
+          new Date(cutoff + (81 - page) * 86_400_000).toISOString(),
+        ),
+      ],
+      pagination: {
+        page,
+        page_size: 200,
+        total_items: totalPages * 200,
+        total_pages: totalPages,
+      },
+    });
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      const page = Number(url.searchParams.get("page"));
+      return new Response(JSON.stringify(pageData(page)), { status: 200 });
+    });
+
+    await getVMs({ retention: "30d" });
+    expect(fetchSpy).toHaveBeenCalledTimes(100);
+    const requestedPages = fetchSpy.mock.calls.map((call) =>
+      Number(new URL(String(call[0])).searchParams.get("page")),
+    );
+    expect(Math.max(...requestedPages)).toBe(100);
+    vi.useRealTimers();
+  });
+
+  it("getVMsBySearch queries vm_hash/name/node in parallel and dedupes rows", async () => {
+    const hashRow = vmRow("same-hash", "2026-12-20T00:00:00Z");
+    const nameRow = vmRow("name-only", "2026-12-19T00:00:00Z");
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      const param = url.searchParams.has("vm_hash")
+        ? "vm_hash"
+        : url.searchParams.has("name")
+          ? "name"
+          : "node";
+      const items =
+        param === "vm_hash"
+          ? [hashRow]
+          : param === "name"
+            ? [hashRow, nameRow]
+            : [];
+      return new Response(
+        JSON.stringify({
+          items,
+          pagination: {
+            page: 1,
+            page_size: 200,
+            total_items: items.length,
+            total_pages: 1,
+          },
+        }),
+        { status: 200 },
+      );
+    });
+
+    const vms = await getVMsBySearch("needle");
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    const urls = fetchSpy.mock.calls.map((c) => new URL(String(c[0])));
+    expect(urls.some((u) => u.searchParams.get("vm_hash") === "needle")).toBe(true);
+    expect(urls.some((u) => u.searchParams.get("name") === "needle")).toBe(true);
+    expect(urls.some((u) => u.searchParams.get("node") === "needle")).toBe(true);
+    expect(vms.map((v) => v.hash)).toEqual(["same-hash", "name-only"]);
   });
 });
 
