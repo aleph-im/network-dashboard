@@ -31,6 +31,7 @@ function makeNode(over: Partial<Node>): Node {
 function makeVm(req: Partial<VM["requirements"]>): VM {
   return {
     hash: "vm",
+    name: null,
     type: "instance",
     allocatedNode: null,
     observedNodes: [],

@@ -5,6 +5,7 @@ import {
   applyNodeAdvancedFilters,
   applyVmAdvancedFilters,
   applyRetentionWindow,
+  retentionCutoffMs,
   dropStaleRemovedNodes,
   computeNodeFilterMaxes,
   computeVmFilterMaxes,
@@ -47,6 +48,7 @@ const makeNode = (overrides: Partial<Node> = {}): Node => ({
 
 const makeVm = (overrides: Partial<VM> = {}): VM => ({
   hash: "vm_hash_001",
+  name: null,
   type: "micro_vm",
   allocatedNode: null,
   observedNodes: [],
@@ -96,6 +98,20 @@ describe("textSearch", () => {
   it("skips null fields without error", () => {
     const fields = (n: Node) => [n.hash, n.owner, n.name];
     expect(textSearch(nodes, "null", fields)).toEqual([]);
+  });
+});
+
+describe("retentionCutoffMs", () => {
+  const NOW = Date.UTC(2026, 11, 21);
+
+  it("returns null for the all window", () => {
+    expect(retentionCutoffMs("all", NOW)).toBeNull();
+  });
+
+  it("subtracts the window length from now", () => {
+    expect(retentionCutoffMs("7d", NOW)).toBe(NOW - 7 * 86_400_000);
+    expect(retentionCutoffMs("30d", NOW)).toBe(NOW - 30 * 86_400_000);
+    expect(retentionCutoffMs("90d", NOW)).toBe(NOW - 90 * 86_400_000);
   });
 });
 

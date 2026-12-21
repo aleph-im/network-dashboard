@@ -61,7 +61,13 @@ export function useWalletVMs(address: string) {
       refetchInterval: false,
     });
 
-  const { data: allVMs, isLoading: vmsLoading } = useVMs();
+  // The scheduler's `sender` matches the wallet address that created the VM
+  // message; filtering server-side avoids pulling the full fleet on a wallet
+  // view. An empty address keeps the query disabled.
+  const { data: allVMs, isLoading: vmsLoading } = useVMs(
+    { sender: address },
+    { enabled: address.length > 0 },
+  );
 
   const walletVMs = useMemo(() => {
     if (!messages) return [];
@@ -106,7 +112,10 @@ export function useWalletActivity(address: string) {
     refetchInterval: false,
   });
 
-  const { data: allVMs } = useVMs();
+  const { data: allVMs } = useVMs(
+    { sender: address },
+    { enabled: address.length > 0 },
+  );
 
   const items = useMemo(() => {
     if (!messages) return [];

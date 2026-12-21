@@ -451,6 +451,7 @@ function makeMigratingVm(
 ): VM {
   return {
     hash,
+    name: null,
     type: "instance",
     allocatedNode,
     observedNodes: [],

@@ -14,7 +14,6 @@ import type {
   NodeFilters,
   NodeResources,
   NodeStatus,
-  OverviewStats,
   PaginatedResponse,
   VM,
   VmDetail,
@@ -22,8 +21,8 @@ import type {
 } from "@/api/types";
 import {
   applyRetentionWindow,
-  DEFAULT_RETENTION,
   dropStaleRemovedNodes,
+  retentionCutoffMs,
 } from "@/lib/filters";
 
 export function getBaseUrl(): string {
@@ -49,23 +48,95 @@ async function fetchApi<T>(path: string): Promise<T> {
 
 const MAX_PAGE_SIZE = 200;
 
-async function fetchAllPages<T>(path: string): Promise<T[]> {
+// Page batch size for the unfiltered VM list. 7d is the default retention
+// window and currently spans ~40 pages, so a single 50-page wave covers it
+// without firing the full 181-page fan-out. Wider windows continue in
+// additional waves until the cutoff is crossed.
+const VM_LIST_BATCH_PAGES = 50;
+
+// Server-side search collects up to this many pages (200 rows each) per
+// matched field so a broad substring cannot turn a lookup into a full fan-out.
+const MAX_SEARCH_PAGES = 5;
+
+async function fetchPage<T>(
+  path: string,
+  page: number,
+): Promise<PaginatedResponse<T>> {
   const separator = path.includes("?") ? "&" : "?";
-  const firstPage = await fetchApi<PaginatedResponse<T>>(
-    `${path}${separator}page=1&page_size=${MAX_PAGE_SIZE}`,
+  return fetchApi<PaginatedResponse<T>>(
+    `${path}${separator}page=${page}&page_size=${MAX_PAGE_SIZE}`,
   );
+}
+
+async function fetchAllPages<T>(path: string): Promise<T[]> {
+  const firstPage = await fetchPage<T>(path, 1);
   if (firstPage.pagination.total_pages <= 1) {
     return firstPage.items;
   }
   const remaining = Array.from(
     { length: firstPage.pagination.total_pages - 1 },
-    (_, i) =>
-      fetchApi<PaginatedResponse<T>>(
-        `${path}${separator}page=${i + 2}&page_size=${MAX_PAGE_SIZE}`,
-      ),
+    (_, i) => fetchPage<T>(path, i + 2),
   );
   const pages = await Promise.all(remaining);
   return [firstPage, ...pages].flatMap((p) => p.items);
+}
+
+/**
+ * Fetch the VM list in page waves, stopping once a wave's last page is
+ * entirely older than `cutoff`. The scheduler orders `/api/v1/vms` by
+ * `updated_at DESC` and bumps `updated_at` on every write that also sets
+ * `last_observed_at` or `allocated_at`, so rows past the cutoff cannot pass
+ * the client-side retention window. `cutoff === null` fetches every page.
+ *
+ * The final wave may include a few pages past the boundary; the caller filters
+ * them out with `applyRetentionWindow`, preserving the exact
+ * `max(lastObservedAt, updatedAt, allocatedAt)` semantics.
+ */
+async function fetchVmPagesBatched(
+  path: string,
+  cutoff: number | null,
+): Promise<ApiVmRow[]> {
+  const pages = new Map<number, ApiVmRow[]>();
+  let page = 1;
+  let totalPages = 1;
+
+  while (page <= totalPages) {
+    const end =
+      page === 1
+        ? VM_LIST_BATCH_PAGES
+        : Math.min(page + VM_LIST_BATCH_PAGES - 1, totalPages);
+    const pageNumbers = Array.from(
+      { length: end - page + 1 },
+      (_, i) => page + i,
+    );
+    const fetched = await Promise.all(
+      pageNumbers.map((p) => fetchPage<ApiVmRow>(path, p)),
+    );
+
+    if (page === 1) {
+      totalPages = fetched[0]?.pagination.total_pages ?? 1;
+    }
+    for (let i = 0; i < pageNumbers.length; i++) {
+      const pageNumber = pageNumbers[i]!;
+      if (pageNumber > totalPages) break;
+      pages.set(pageNumber, fetched[i]?.items ?? []);
+    }
+
+    const lastPage = Math.min(end, totalPages);
+    if (lastPage >= totalPages) break;
+    if (cutoff != null) {
+      const newest = pages.get(lastPage)?.[0]?.updated_at;
+      if (!newest || new Date(newest).getTime() < cutoff) break;
+    }
+    page = lastPage + 1;
+  }
+
+  const maxPage = Math.max(...pages.keys());
+  const rows: ApiVmRow[] = [];
+  for (let p = 1; p <= maxPage; p++) {
+    rows.push(...(pages.get(p) ?? []));
+  }
+  return rows;
 }
 
 // --- Transform helpers ---
@@ -153,6 +224,7 @@ function transformNode(raw: ApiNodeRow): Node {
 export function transformVm(raw: ApiVmRow): VM {
   return {
     hash: raw.vm_hash,
+    name: raw.name ?? null,
     type: raw.vm_type,
     allocatedNode: raw.allocated_node,
     observedNodes: raw.observed_nodes ?? [],
@@ -232,19 +304,109 @@ export async function getNode(
   };
 }
 
+function isNarrowVmQuery(filters?: VmFilters): boolean {
+  if (!filters) return false;
+  const status = filters.status;
+  const hasStatus =
+    typeof status === "string" ? Boolean(status) : (status?.length ?? 0) > 0;
+  return Boolean(
+    filters.owner ||
+      filters.sender ||
+      hasStatus ||
+      filters.schedulingStatus ||
+      filters.node,
+  );
+}
+
 export async function getVMs(filters?: VmFilters): Promise<VM[]> {
   const params = new URLSearchParams();
-  if (filters?.status) params.set("status", filters.status);
+  if (filters?.status) {
+    const status =
+      typeof filters.status === "string"
+        ? filters.status
+        : filters.status.join(",");
+    if (status) params.set("status", status);
+  }
   if (filters?.node) params.set("node", filters.node);
   if (filters?.owner) params.set("owners", filters.owner);
+  if (filters?.sender) params.set("sender", filters.sender);
   if (filters?.schedulingStatus) {
     params.set("scheduling_status", filters.schedulingStatus);
   }
   const qs = params.toString();
-  const raw = await fetchAllPages<ApiVmRow>(
-    `/api/v1/vms${qs ? `?${qs}` : ""}`,
+  const path = `/api/v1/vms${qs ? `?${qs}` : ""}`;
+  const retention = filters?.retention;
+  const now = Date.now();
+
+  if (retention === undefined || isNarrowVmQuery(filters)) {
+    const raw = await fetchAllPages<ApiVmRow>(path);
+    const vms = raw.map(transformVm);
+    return retention
+      ? applyRetentionWindow(vms, retention, now)
+      : vms;
+  }
+
+  const cutoff = retentionCutoffMs(retention, now);
+  const raw = await fetchVmPagesBatched(path, cutoff);
+  return applyRetentionWindow(raw.map(transformVm), retention, now);
+}
+
+/**
+ * First page of the updated-at-descending VM list — the candidates for the
+ * Overview "Latest VMs" card. Avoids fanning out the whole fleet just to
+ * sort the newest 100 rows.
+ */
+export async function getLatestVMs(limit = 200): Promise<VM[]> {
+  const page = await fetchPage<ApiVmRow>("/api/v1/vms", 1);
+  return page.items.slice(0, limit).map(transformVm);
+}
+
+async function fetchSearchPages(
+  param: "vm_hash" | "name" | "node",
+  query: string,
+): Promise<ApiVmRow[]> {
+  const base = `/api/v1/vms?${param}=${encodeURIComponent(query)}`;
+  const firstPage = await fetchPage<ApiVmRow>(base, 1);
+  if (firstPage.pagination.total_pages <= 1) return firstPage.items;
+  const lastPage = Math.min(
+    firstPage.pagination.total_pages,
+    MAX_SEARCH_PAGES,
   );
-  return raw.map(transformVm);
+  const remaining = Array.from(
+    { length: lastPage - 1 },
+    (_, i) => fetchPage<ApiVmRow>(base, i + 2),
+  );
+  const pages = await Promise.all(remaining);
+  return [firstPage, ...pages].flatMap((p) => p.items);
+}
+
+/**
+ * All-time lookup used when a search has no match in the retention-bounded
+ * dataset. Queries the scheduler's server-side hash-prefix, name-substring,
+ * and allocated-node-prefix filters in parallel, then dedupes by hash.
+ */
+export async function getVMsBySearch(query: string): Promise<VM[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const [byHash, byName, byNode] = await Promise.all([
+    fetchSearchPages("vm_hash", q),
+    fetchSearchPages("name", q),
+    fetchSearchPages("node", q),
+  ]);
+  const seen = new Set<string>();
+  const rows: ApiVmRow[] = [];
+  for (const group of [byHash, byName, byNode]) {
+    for (const row of group) {
+      if (seen.has(row.vm_hash)) continue;
+      seen.add(row.vm_hash);
+      rows.push(row);
+    }
+  }
+  rows.sort(
+    (a, b) =>
+      new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
+  );
+  return rows.map(transformVm);
 }
 
 export async function getVM(hash: string): Promise<VmDetail> {
@@ -260,48 +422,8 @@ export async function getVM(hash: string): Promise<VmDetail> {
   };
 }
 
-export async function getOverviewStats(): Promise<OverviewStats> {
-  // Headline totals come from the single cheap /stats call. The VM/node
-  // page fan-outs (dozens of requests) only feed derived breakdowns, so a
-  // transient failure there degrades those to empty (null → []) instead
-  // of rejecting the whole query and rendering the headline as "0 / 0".
-  const [stats, rawVms, rawNodes] = await Promise.all([
-    fetchApi<ApiStats>("/api/v1/stats"),
-    fetchAllPages<ApiVmRow>("/api/v1/vms").catch(() => null),
-    fetchAllPages<ApiNodeRow>("/api/v1/nodes").catch(() => null),
-  ]);
-  const nodes = dropStaleRemovedNodes(
-    (rawNodes ?? []).map(transformNode),
-    Date.now(),
-  );
-  const vms = (rawVms ?? []).map(transformVm);
-  return {
-    // /stats.total_nodes counts every removed node ever; use the retained
-    // list when the fan-out succeeded so the headline matches /nodes.
-    totalNodes: rawNodes ? nodes.length : stats.total_nodes,
-    healthyNodes: stats.healthy_nodes,
-    unreachableNodes: nodes.filter(
-      (n) => n.status === "unreachable",
-    ).length,
-    unknownNodes: nodes.filter((n) => n.status === "unknown")
-      .length,
-    removedNodes: nodes.filter((n) => n.status === "removed")
-      .length,
-    // Retention-window count when the VM list is available (Decision
-    // #110); all-time total from /stats when the fan-out failed, so the
-    // headline never collapses to 0 on a transient error.
-    totalVMs: rawVms
-      ? applyRetentionWindow(vms, DEFAULT_RETENTION, Date.now()).length
-      : stats.total_vms,
-    dispatchedVMs: vms.filter((v) => v.status === "dispatched")
-      .length,
-    missingVMs: vms.filter((v) => v.status === "missing").length,
-    unschedulableVMs: vms.filter(
-      (v) => v.status === "unschedulable",
-    ).length,
-    totalVcpusAllocated: stats.total_vcpus_allocated,
-    totalVcpusCapacity: stats.total_vcpus_capacity,
-  };
+export async function getStats(): Promise<ApiStats> {
+  return fetchApi<ApiStats>("/api/v1/stats");
 }
 
 // --- Aleph Message API (api2.aleph.im) ---

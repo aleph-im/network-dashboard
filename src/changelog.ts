@@ -11,9 +11,23 @@ export type VersionEntry = {
   changes: ChangeEntry[];
 };
 
-export const CURRENT_VERSION = "0.38.3";
+export const CURRENT_VERSION = "0.38.4";
 
 export const CHANGELOG: VersionEntry[] = [
+  {
+    version: "0.38.4",
+    date: "2026-12-21",
+    changes: [
+      {
+        type: "fix",
+        text: "Menu navigation no longer waits on scheduler requests. Overview, VMs, Issues, Network, and Wallet now fetch only the VM rows each view needs instead of pulling the entire cumulative VM list on every visit, and pages share cached node/VM data instead of duplicating fetches. VM names come from the scheduler payload rather than batched api2 lookups, removing hundreds of extra requests from the VM list and node detail view. The VMs page still supports the full 7d/30d/90d/All retention windows and out-of-window search lookups.",
+      },
+      {
+        type: "infra",
+        text: "Scheduler WebSocket invalidations are batched over 1.5s and deduped so bursts don't restart full-list refetches, and the background VM-list poll runs every 60s instead of 30s.",
+      },
+    ],
+  },
   {
     version: "0.38.3",
     date: "2026-11-17",

@@ -6,9 +6,10 @@
 // Query, so its HTML carries no stat values — verifying the *rendered* DOM
 // would require headless Chrome, which we deliberately avoid here (no new
 // deps). Instead this script exercises the exact data path the client uses
-// (`getOverviewStats` in src/api/client.ts): the cheap /api/v1/stats call
-// for the headline totals, plus the paginated /api/v1/vms and /api/v1/nodes
-// fan-outs for the derived breakdowns. It asserts:
+// (`useOverviewStats` composing `getStats()` + shared `useNodes()` +
+// retention-bounded `useVMs()`): the cheap /api/v1/stats call for capacity
+// totals, plus paginated /api/v1/vms and /api/v1/nodes reads for derived
+// breakdowns. It asserts:
 //
 //   1. /api/v1/stats reports nonzero total_nodes / total_vms / healthy_nodes
 //   2. The node fan-out count agrees with stats.total_nodes within 5%

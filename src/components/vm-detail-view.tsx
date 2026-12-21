@@ -100,6 +100,7 @@ export function VMDetailView({ hash }: VMDetailViewProps) {
     );
   }
 
+  const vmName = vm.name ?? messageInfo?.get(vm.hash)?.name;
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -113,8 +114,8 @@ export function VMDetailView({ hash }: VMDetailViewProps) {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <StatusDot status={vmStatusToDot(vm.status)} />
-        {messageInfo?.get(vm.hash)?.name ? (
-          <h2 className="text-xl font-bold">{messageInfo.get(vm.hash)!.name}</h2>
+        {vmName ? (
+          <h2 className="text-xl font-bold">{vmName}</h2>
         ) : (
           <CopyableText text={hash} startChars={8} endChars={8} size="md" />
         )}

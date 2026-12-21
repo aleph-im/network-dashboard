@@ -25,9 +25,84 @@ type Ctx = {
 
 const WebSocketContext = createContext<Ctx | null>(null);
 
+// Burst events are collected into one batch and flushed on this cadence, so
+// a scheduling wave doesn't trigger one full-list refetch per event.
+export const INVALIDATION_BATCH_MS = 1_500;
+
+export type InvalidationBatch = {
+  stats: boolean;
+  vms: boolean;
+  nodes: boolean;
+  vmHashes: Set<string>;
+  nodeHashes: Set<string>;
+};
+
+export function createInvalidationBatch(): InvalidationBatch {
+  return {
+    stats: false,
+    vms: false,
+    nodes: false,
+    vmHashes: new Set(),
+    nodeHashes: new Set(),
+  };
+}
+
+// Event → invalidation fields. Exported for unit tests.
+// Wallet (["wallet-vms", …], ["wallet-activity", …]) and credit-expense
+// (["credit-expenses", …]) keys are intentionally excluded — they source
+// from api2, not the scheduler.
+export function collectEvent(
+  batch: InvalidationBatch,
+  e: SchedulerEvent,
+): void {
+  batch.stats = true;
+  switch (e.type) {
+    case "VmScheduled":
+    case "VmUnscheduled":
+    case "VmUnschedulable":
+      batch.vms = true;
+      batch.vmHashes.add(e.vmHash);
+      break;
+    case "VmMigrated":
+      batch.vms = true;
+      batch.nodes = true;
+      batch.vmHashes.add(e.vmHash);
+      batch.nodeHashes.add(e.sourceHash);
+      batch.nodeHashes.add(e.targetHash);
+      break;
+  }
+}
+
+export function flushInvalidations(
+  batch: InvalidationBatch,
+  qc: QueryClient,
+): void {
+  // cancelRefetch: false keeps an in-flight list fetch running instead of
+  // cancelling and restarting the whole page fan-out on every flush.
+  const options = { cancelRefetch: false };
+  if (batch.stats) {
+    qc.invalidateQueries({ queryKey: ["stats"] }, options);
+  }
+  if (batch.vms) {
+    qc.invalidateQueries({ queryKey: ["vms"] }, options);
+    qc.invalidateQueries({ queryKey: ["vm-lookup"] }, options);
+  }
+  for (const hash of batch.vmHashes) {
+    qc.invalidateQueries({ queryKey: ["vm", hash] }, options);
+  }
+  if (batch.nodes) {
+    qc.invalidateQueries({ queryKey: ["nodes"] }, options);
+  }
+  for (const hash of batch.nodeHashes) {
+    qc.invalidateQueries({ queryKey: ["node", hash] }, options);
+  }
+}
+
 export function WebSocketProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const clientRef = useRef<WsClient | null>(null);
+  const pendingRef = useRef<InvalidationBatch>(createInvalidationBatch());
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [eventCount, setEventCount] = useState(0);
   const [lastEventAt, setLastEventAt] = useState<number | null>(null);
@@ -40,13 +115,25 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     const unsubEvents = client.subscribe((e) => {
       setEventCount((c) => c + 1);
       setLastEventAt(Date.now());
-      handleEvent(e, queryClient);
+      collectEvent(pendingRef.current, e);
+      if (timerRef.current == null) {
+        timerRef.current = setTimeout(() => {
+          timerRef.current = null;
+          const batch = pendingRef.current;
+          pendingRef.current = createInvalidationBatch();
+          flushInvalidations(batch, queryClient);
+        }, INVALIDATION_BATCH_MS);
+      }
     });
 
     return () => {
       unsubStatus();
       unsubEvents();
       client.close();
+      if (timerRef.current != null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
     };
   }, [queryClient]);
 
@@ -65,30 +152,4 @@ export function useWebSocketStatus(): Ctx {
     );
   }
   return ctx;
-}
-
-// Event → queryKey invalidation map. Exported for unit tests.
-// Wallet (["wallet-vms", …], ["wallet-activity", …]) and credit-expense
-// (["credit-expenses", …]) keys are intentionally excluded — they source
-// from api2, not the scheduler.
-export function handleEvent(
-  e: SchedulerEvent,
-  qc: QueryClient,
-): void {
-  qc.invalidateQueries({ queryKey: ["overview-stats"] });
-  switch (e.type) {
-    case "VmScheduled":
-    case "VmUnscheduled":
-    case "VmUnschedulable":
-      qc.invalidateQueries({ queryKey: ["vms"] });
-      qc.invalidateQueries({ queryKey: ["vm", e.vmHash] });
-      break;
-    case "VmMigrated":
-      qc.invalidateQueries({ queryKey: ["vms"] });
-      qc.invalidateQueries({ queryKey: ["vm", e.vmHash] });
-      qc.invalidateQueries({ queryKey: ["nodes"] });
-      qc.invalidateQueries({ queryKey: ["node", e.sourceHash] });
-      qc.invalidateQueries({ queryKey: ["node", e.targetHash] });
-      break;
-  }
 }

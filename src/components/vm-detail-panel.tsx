@@ -48,13 +48,15 @@ export function VMDetailPanel({ hash, onClose }: VMDetailPanelProps) {
 
   if (!vm) return null;
 
+  const vmName = vm.name ?? messageInfo?.get(vm.hash)?.name;
+
   return (
     <Card padding="md" variant="ghost" className="w-full rounded-xl border border-foreground/[0.06] bg-foreground/[0.03] lg:sticky lg:top-0 lg:w-96">
       <div className="mb-4 flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <StatusDot status={vmStatusToDot(vm.status)} />
-          {messageInfo?.get(vm.hash)?.name ? (
-            <h3 className="truncate text-sm font-bold">{messageInfo.get(vm.hash)!.name}</h3>
+          {vmName ? (
+            <h3 className="truncate text-sm font-bold">{vmName}</h3>
           ) : (
             <CopyableText text={vm.hash} startChars={8} endChars={8} size="sm" />
           )}

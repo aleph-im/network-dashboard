@@ -6,7 +6,7 @@ import { Card } from "@aleph-front/ds/card";
 import { Badge } from "@aleph-front/ds/badge";
 import { Skeleton } from "@aleph-front/ds/ui/skeleton";
 import { CardHeader } from "@/components/card-header";
-import { useVMs } from "@/hooks/use-vms";
+import { useLatestVMs } from "@/hooks/use-vms";
 import { useVMMessageInfo } from "@/hooks/use-vm-creation-times";
 import { relativeTimeFromUnix } from "@/lib/format";
 import { VM_STATUS_VARIANT } from "@/lib/status-map";
@@ -16,10 +16,10 @@ const MAX_ROWS = 15;
 const CANDIDATE_POOL = 100;
 
 export function LatestVMsCard() {
-  const { data: vms, isLoading } = useVMs();
+  // The scheduler returns the VM list ordered by updated_at DESC, so page 1
+  // already contains the newest candidates — no full-fleet fan-out needed.
+  const { data: vms, isLoading } = useLatestVMs();
 
-  // Pre-sort by updatedAt and take a candidate pool to avoid
-  // looking up all 6000+ VM hashes on api2
   const candidates = [...(vms ?? [])]
     .sort(
       (a, b) =>

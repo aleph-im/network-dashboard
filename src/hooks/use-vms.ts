@@ -1,12 +1,41 @@
 import { useQuery } from "@tanstack/react-query";
-import { getVM, getVMs } from "@/api/client";
+import {
+  getLatestVMs,
+  getVM,
+  getVMs,
+  getVMsBySearch,
+} from "@/api/client";
 import type { VmFilters } from "@/api/types";
 
-export function useVMs(filters?: VmFilters) {
+export function useVMs(
+  filters?: VmFilters,
+  options?: { enabled?: boolean },
+) {
   return useQuery({
     queryKey: ["vms", filters],
     queryFn: () => getVMs(filters),
+    enabled: options?.enabled ?? true,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+}
+
+export function useLatestVMs() {
+  return useQuery({
+    queryKey: ["vms", { latest: true }],
+    queryFn: () => getLatestVMs(200),
     refetchInterval: 30_000,
+    staleTime: 10_000,
+  });
+}
+
+export function useVMLookup(query: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["vm-lookup", query],
+    queryFn: () => getVMsBySearch(query),
+    enabled: enabled && query.length > 0,
+    staleTime: 60_000,
+    refetchInterval: false,
   });
 }
 

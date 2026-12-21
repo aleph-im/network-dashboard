@@ -14,6 +14,16 @@ const DISCREPANCY_STATUSES = new Set<VmStatus>([
   "misplaced",
 ]);
 
+// Server-side status filter: only the handful of discrepancy rows (hundreds)
+// are fetched instead of the full cumulative VM list.
+const DISCREPANCY_STATUS_LIST = [
+  "orphaned",
+  "missing",
+  "unschedulable",
+  "duplicated",
+  "misplaced",
+] as const;
+
 export type IssueVM = VM & {
   issueDescription: string;
 };
@@ -70,7 +80,7 @@ export function useIssues() {
     isLoading: vmsLoading,
     isFetching: vmsFetching,
     refetch: refetchVMs,
-  } = useVMs();
+  } = useVMs({ status: DISCREPANCY_STATUS_LIST });
   const {
     data: allNodes,
     isLoading: nodesLoading,

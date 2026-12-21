@@ -1,3 +1,5 @@
+import type { RetentionWindow } from "@/lib/filters";
+
 // --- Node ---
 
 export type NodeStatus =
@@ -77,6 +79,7 @@ export type VmRequirements = {
 
 export type VM = {
   hash: string;
+  name: string | null;
   type: VmType;
   allocatedNode: string | null;
   observedNodes: string[];
@@ -100,12 +103,17 @@ export type VmDetail = VM & {
 };
 
 export type VmFilters = {
-  status?: VmStatus;
+  // Single effective status or a comma-separated list (server-side filter).
+  status?: VmStatus | readonly VmStatus[];
   node?: string;
   // 0x-prefixed wallet address. Filters server-side via `?owners=`.
   owner?: string;
+  // Message sender address (server-side `?sender=`).
+  sender?: string;
   // Raw scheduler value. Plumbing only — no UI consumer yet (see Backlog).
   schedulingStatus?: VmStatus;
+  // Client-side window applied after the cutoff-bounded scheduler fetch.
+  retention?: RetentionWindow;
 };
 
 // --- History ---
@@ -170,6 +178,7 @@ export type ApiNodeRow = {
 
 export type ApiVmRow = {
   vm_hash: string;
+  name: string | null;
   vm_type: VmType;
   allocated_node: string | null;
   allocated_at: string | null;
