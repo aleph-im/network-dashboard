@@ -58,7 +58,7 @@ export function useOverviewStats() {
   return {
     data,
     isLoading:
-      statsQuery.isLoading ||
+      statsQuery.isPending ||
       nodesQuery.isLoading ||
       vmsQuery.isLoading,
     isError: statsQuery.isError,

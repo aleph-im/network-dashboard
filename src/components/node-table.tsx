@@ -14,6 +14,7 @@ import { Checkbox } from "@aleph-front/ds/checkbox";
 import { Badge } from "@aleph-front/ds/badge";
 import { Slider } from "@aleph-front/ds/slider";
 import { Skeleton } from "@aleph-front/ds/ui/skeleton";
+import { Spinner } from "@aleph-front/ds/ui/spinner";
 import { usePagination } from "@/hooks/use-pagination";
 import { TablePagination } from "@/components/table-pagination";
 import { useNodes } from "@/hooks/use-nodes";
@@ -341,7 +342,11 @@ export function NodeTable({
 
   if (isLoading) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-3" role="status" aria-label="Loading nodes">
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner className="size-4" />
+          Loading nodes…
+        </p>
         {Array.from({ length: 6 }, (_, i) => (
           <Skeleton key={i} className="h-12 w-full" />
         ))}

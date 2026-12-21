@@ -59,7 +59,8 @@ src/
 │   ├── use-debounce.ts     # useDebounce hook (generic, configurable delay)
 │   └── use-pagination.ts   # usePagination hook (client-side page/pageSize state + slice)
 ├── components/
-│   ├── app-shell.tsx       # Composes DS ProductStrip + AppShellSidebar + PageHeader
+│   ├── app-shell.tsx       # Composes DS ProductStrip + AppShellSidebar + PageHeader + pending-nav RouteLoading
+│   ├── route-loading.tsx   # Destination-titled loading screen shown after a menu click while the route loads
 │   ├── app-mark.tsx        # Per-app identity mark (logomark + Network wordmark)
 │   ├── nav-icon.tsx        # Sidebar icon switch
 │   ├── theme-toggle.tsx    # Dark/light toggle with localStorage
@@ -100,7 +101,11 @@ src/
 │   ├── world-map-resolution.ts  # Multiaddr/hostname parsing helpers (used by build-time snapshot)
 │   ├── scheduler-ws.ts          # Non-React WebSocket client factory (lifecycle, exponential reconnect, subscribers, getWsUrl)
 │   ├── route-title.ts      # routeTitle(pathname) — PageHeader fallback title derived from route
-│   └── route-title.test.ts # Unit tests for routeTitle (11 cases covering all routes + edge cases)
+│   ├── route-title.test.ts # Unit tests for routeTitle (11 cases covering all routes + edge cases)
+│   ├── navigation-pending.ts # normalizePath / pathsMatch helpers for trailing-slash-safe nav state
+│   ├── query.ts            # withPendingLoading — SSR-safe isLoading (isPending) for query hooks
+│   ├── query.test.ts       # Unit tests for withPendingLoading (pending/enabled/loaded/error)
+│   └── navigation-pending.test.ts # Unit tests for normalizePath / pathsMatch
 ├── config/
 │   ├── apps.ts             # APPS list (Cloud / Network / Explorer / Swap) + ACTIVE_APP_ID for ProductStrip
 │   └── nav.ts              # NAV_SECTIONS — sidebar accordion structure (Dashboard / Resources / Network / Operations)
@@ -149,6 +154,17 @@ Dashboard on `http://localhost:3000` lists all active previews with links. State
 **Approach:** `getVMs({ retention })` uses the scheduler's `updated_at DESC` ordering to fetch page waves of 50 pages and stops once a wave's last page is entirely older than `retentionCutoffMs(retention, Date.now())`. The projection bumps `updated_at` on every write that also sets `last_observed_at`/`allocated_at`, so rows past the cutoff cannot pass `applyRetentionWindow`; the exact client-side window is still applied to the fetched rows to trim the over-fetched tail. Narrow queries (owner/sender/status/status-list/node/schedulingStatus) use `fetchAllPages` because their result sets are small. `retention: "all"` fetches all pages in waves. Consumers request only what they need: Overview composes shared `useNodes()` + `useVMs({ retention: "7d" })` + `getStats()` in `useOverviewStats`; Latest VMs uses `getLatestVMs()` page 1; Issues fetches only the five discrepancy statuses; the Network graph fetches only `status: "migrating"`; Wallet uses `{ sender: address }` (query disabled for empty addresses); the VMs table fetches the selected retention window (or all-time for a valid owner) and falls back to `useVMLookup` when a search has no match in the bounded set.
 **Key files:** `src/api/client.ts`, `src/lib/filters.ts` (`retentionCutoffMs`), `src/hooks/use-vms.ts`, `src/hooks/use-overview-stats.ts`, `src/components/vm-table.tsx`
 **Notes:** `useVMs` polls at 60s with `staleTime: 30s`; shared query keys let Overview / VMs / Issues / Network reuse cached data across navigation. `getLatestVMs` keeps the Overview card to one scheduler page + one 100-hash api2 batch. `useVMs({ sender })` relies on the scheduler's sender field, which older rows without backfilled senders may lack (those show as not tracked on the wallet). Scheduler-side `active_since` remains the long-term replacement (BACKLOG).
+
+### Loading States & Pending Navigation (Decision #124)
+
+**Context:** TanStack Query's `isLoading` is `isPending && isFetching`; during SSR and the first hydrated render `isFetching` is false, so components using `isLoading` rendered fake `0`s / empty-state prose before the request started. Separately, Next App Router leaves the old page visible while it fetches the destination route chunk/RSC payload (seconds in `next dev` on a first route visit), giving no click acknowledgment.
+
+**Approach:** `src/lib/query.ts` exports `withPendingLoading(query, enabled)` which overrides `isLoading` to `enabled && query.isPending`. All query-returning hooks and direct `useQuery` call sites wrap their result with it (disabled queries report not-loading, so e.g. an empty wallet doesn't show a perpetual loader); `useOverviewStats` checks `isPending` directly for its `/stats` query. This makes server HTML and hydrated first paint show skeletons/spinners instead of zeros. Components add explicit loader copy where values previously looked blank: `StatsBar` cards, Top Nodes / Latest VMs cards (with error fallback), VM/Node/Issues tables (`role="status"` + Spinner + "Loading…"), and `RouteLoading` (`src/components/route-loading.tsx`).
+
+`AppShell` intercepts menu-link clicks (`handleNavClick`) without preventing Next Link navigation: it updates active nav highlighting to the pending href immediately, closes the mobile menu, and stores `{ href, from }`. If `usePathname()` hasn't changed after 120ms, `<main>` renders `RouteLoading` for the pending target (title via `routeTitle`, spinner, skeletons) and `<PageHeader>` fallback follows the target; the loading screen clears as soon as the pathname changes (or after a 20s safety timeout). `normalizePath`/`pathsMatch` (`src/lib/navigation-pending.ts`) handle trailing-slash routes. Fast production navigations (<120ms) commit without a loader flash.
+
+**Key files:** `src/lib/query.ts`, `src/lib/navigation-pending.ts`, `src/components/route-loading.tsx`, `src/components/app-shell.tsx`, `src/components/stats-bar.tsx`, `src/hooks/`
+**Notes:** The old page unmounts while `RouteLoading` is shown; its React Query fetches continue into the cache (no cancellation). `useOverviewStats` composes shared nodes/7d-VMs caches so navigating back to Overview within 30s usually renders data with no loader at all.
 
 ### Progressive Loading from Multiple APIs
 

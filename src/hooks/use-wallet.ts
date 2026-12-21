@@ -6,6 +6,7 @@ import {
 } from "@/api/client";
 import { useNodes } from "@/hooks/use-nodes";
 import { useVMs } from "@/hooks/use-vms";
+import { withPendingLoading } from "@/lib/query";
 import type {
   AuthorizationResponse,
   VM,
@@ -49,17 +50,20 @@ export function useWalletNodes(address: string) {
 
 export function useWalletVMs(address: string) {
   const { data: messages, isLoading: messagesLoading } =
-    useQuery({
-      queryKey: ["wallet-vms", address],
-      queryFn: () =>
-        getWalletMessages(address, [
-          "INSTANCE",
-          "PROGRAM",
-        ]),
-      enabled: address.length > 0,
-      staleTime: 5 * 60_000,
-      refetchInterval: false,
-    });
+    withPendingLoading(
+      useQuery({
+        queryKey: ["wallet-vms", address],
+        queryFn: () =>
+          getWalletMessages(address, [
+            "INSTANCE",
+            "PROGRAM",
+          ]),
+        enabled: address.length > 0,
+        staleTime: 5 * 60_000,
+        refetchInterval: false,
+      }),
+      address.length > 0,
+    );
 
   // The scheduler's `sender` matches the wallet address that created the VM
   // message; filtering server-side avoids pulling the full fleet on a wallet
@@ -104,13 +108,16 @@ export function useWalletActivity(address: string) {
     data: messages,
     isLoading,
     dataUpdatedAt,
-  } = useQuery({
-    queryKey: ["wallet-activity", address],
-    queryFn: () => getWalletMessages(address),
-    enabled: address.length > 0,
-    staleTime: 5 * 60_000,
-    refetchInterval: false,
-  });
+  } = withPendingLoading(
+    useQuery({
+      queryKey: ["wallet-activity", address],
+      queryFn: () => getWalletMessages(address),
+      enabled: address.length > 0,
+      staleTime: 5 * 60_000,
+      refetchInterval: false,
+    }),
+    address.length > 0,
+  );
 
   const { data: allVMs } = useVMs(
     { sender: address },

@@ -10,6 +10,7 @@ import { StatusDot } from "@aleph-front/ds/status-dot";
 import { TooltipProvider } from "@aleph-front/ds/tooltip";
 import { CopyableText } from "@aleph-front/ds/copyable-text";
 import { Skeleton } from "@aleph-front/ds/ui/skeleton";
+import { Spinner } from "@aleph-front/ds/ui/spinner";
 import { usePagination } from "@/hooks/use-pagination";
 import { TablePagination } from "@/components/table-pagination";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -436,7 +437,11 @@ export function IssuesNodeTable({
 
   if (isLoading) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-3" role="status" aria-label="Loading issues">
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner className="size-4" />
+          Loading issues…
+        </p>
         {Array.from({ length: 6 }, (_, i) => (
           <Skeleton key={i} className="h-12 w-full" />
         ))}

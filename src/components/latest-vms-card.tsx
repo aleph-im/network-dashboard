@@ -5,6 +5,7 @@ import { Button } from "@aleph-front/ds/button";
 import { Card } from "@aleph-front/ds/card";
 import { Badge } from "@aleph-front/ds/badge";
 import { Skeleton } from "@aleph-front/ds/ui/skeleton";
+import { Spinner } from "@aleph-front/ds/ui/spinner";
 import { CardHeader } from "@/components/card-header";
 import { useLatestVMs } from "@/hooks/use-vms";
 import { useVMMessageInfo } from "@/hooks/use-vm-creation-times";
@@ -18,7 +19,7 @@ const CANDIDATE_POOL = 100;
 export function LatestVMsCard() {
   // The scheduler returns the VM list ordered by updated_at DESC, so page 1
   // already contains the newest candidates — no full-fleet fan-out needed.
-  const { data: vms, isLoading } = useLatestVMs();
+  const { data: vms, isLoading, isError } = useLatestVMs();
 
   const candidates = [...(vms ?? [])]
     .sort(
@@ -37,11 +38,33 @@ export function LatestVMsCard() {
           title="Latest VMs"
           info="Most recently created virtual machines across the network"
         />
+        <p
+          className="mb-3 flex items-center gap-2 text-xs text-muted-foreground/60"
+          role="status"
+          aria-label="Loading latest VMs"
+        >
+          <Spinner className="size-3.5" />
+          Loading VMs…
+        </p>
         <div className="space-y-3">
           {Array.from({ length: 5 }, (_, i) => (
             <Skeleton key={i} className="h-10 w-full" />
           ))}
         </div>
+      </Card>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Card padding="lg" className="flex-1">
+        <CardHeader
+          title="Latest VMs"
+          info="Most recently created virtual machines across the network"
+        />
+        <p className="text-sm text-muted-foreground">
+          VM data is temporarily unavailable.
+        </p>
       </Card>
     );
   }

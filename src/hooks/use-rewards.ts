@@ -2,6 +2,7 @@
 
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { getRewardsTimeSeries } from "@/api/rewards-client";
+import { withPendingLoading } from "@/lib/query";
 
 /** Data-start floor for the rewards API — credit.aleph.im has no data before
  *  2026-05-01 (credits launched then). Reward windows clamp to this. */
@@ -30,12 +31,16 @@ export function useRewards(
   toSec: number,
   bucketSize?: string,
 ) {
-  return useQuery({
-    queryKey: ["rewards", address.toLowerCase(), fromSec, toSec, bucketSize ?? "total"],
-    queryFn: () => getRewardsTimeSeries(address, fromSec, toSec, bucketSize),
-    enabled: !!address && toSec > fromSec,
-    staleTime: 5 * 60_000,
-    placeholderData: keepPreviousData,
-    retry: 1,
-  });
+  const enabled = !!address && toSec > fromSec;
+  return withPendingLoading(
+    useQuery({
+      queryKey: ["rewards", address.toLowerCase(), fromSec, toSec, bucketSize ?? "total"],
+      queryFn: () => getRewardsTimeSeries(address, fromSec, toSec, bucketSize),
+      enabled,
+      staleTime: 5 * 60_000,
+      placeholderData: keepPreviousData,
+      retry: 1,
+    }),
+    enabled,
+  );
 }

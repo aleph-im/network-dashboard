@@ -6,44 +6,58 @@ import {
   getVMsBySearch,
 } from "@/api/client";
 import type { VmFilters } from "@/api/types";
+import { withPendingLoading } from "@/lib/query";
 
 export function useVMs(
   filters?: VmFilters,
   options?: { enabled?: boolean },
 ) {
-  return useQuery({
-    queryKey: ["vms", filters],
-    queryFn: () => getVMs(filters),
-    enabled: options?.enabled ?? true,
-    refetchInterval: 60_000,
-    staleTime: 30_000,
-  });
+  const enabled = options?.enabled ?? true;
+  return withPendingLoading(
+    useQuery({
+      queryKey: ["vms", filters],
+      queryFn: () => getVMs(filters),
+      enabled,
+      refetchInterval: 60_000,
+      staleTime: 30_000,
+    }),
+    enabled,
+  );
 }
 
 export function useLatestVMs() {
-  return useQuery({
-    queryKey: ["vms", { latest: true }],
-    queryFn: () => getLatestVMs(200),
-    refetchInterval: 30_000,
-    staleTime: 10_000,
-  });
+  return withPendingLoading(
+    useQuery({
+      queryKey: ["vms", { latest: true }],
+      queryFn: () => getLatestVMs(200),
+      refetchInterval: 30_000,
+      staleTime: 10_000,
+    }),
+  );
 }
 
 export function useVMLookup(query: string, enabled: boolean) {
-  return useQuery({
-    queryKey: ["vm-lookup", query],
-    queryFn: () => getVMsBySearch(query),
-    enabled: enabled && query.length > 0,
-    staleTime: 60_000,
-    refetchInterval: false,
-  });
+  return withPendingLoading(
+    useQuery({
+      queryKey: ["vm-lookup", query],
+      queryFn: () => getVMsBySearch(query),
+      enabled: enabled && query.length > 0,
+      staleTime: 60_000,
+      refetchInterval: false,
+    }),
+    enabled,
+  );
 }
 
 export function useVM(hash: string) {
-  return useQuery({
-    queryKey: ["vm", hash],
-    queryFn: () => getVM(hash),
-    refetchInterval: 15_000,
-    enabled: hash.length > 0,
-  });
+  const enabled = hash.length > 0;
+  return withPendingLoading(
+    useQuery({
+      queryKey: ["vm", hash],
+      queryFn: () => getVM(hash),
+      refetchInterval: 15_000,
+      enabled,
+    }),
+    enabled,
+  );
 }

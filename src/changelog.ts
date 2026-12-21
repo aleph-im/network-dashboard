@@ -26,6 +26,10 @@ export const CHANGELOG: VersionEntry[] = [
         type: "infra",
         text: "Scheduler WebSocket invalidations are batched over 1.5s and deduped so bursts don't restart full-list refetches, and the background VM-list poll runs every 60s instead of 30s.",
       },
+      {
+        type: "fix",
+        text: "Loaders now appear from the first paint instead of a brief flash of 0 values / \"No nodes\"/\"No VMs\" before data starts loading. Clicking a sidebar item acknowledges the click immediately: the active item highlights right away, the mobile menu closes, and a destination-titled loading screen replaces the page while the route loads instead of leaving the old page on screen.",
+      },
     ],
   },
   {

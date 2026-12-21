@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { getOwnerBalances } from "@/api/client";
 import type { NodeState } from "@/api/credit-types";
+import { withPendingLoading } from "@/lib/query";
 
 // Fetches the on-chain ALEPH balance for every unique CCN owner address in
 // `state`. Cached by the sorted owner-list signature so a corechannel refetch
@@ -16,12 +17,16 @@ export function useOwnerBalances(state: NodeState | undefined) {
   owners.sort();
   const signature = owners.join(",");
 
-  return useQuery({
-    queryKey: ["owner-balances", signature],
-    queryFn: () => getOwnerBalances(owners),
-    enabled: owners.length > 0,
-    staleTime: 5 * 60_000,
-    refetchInterval: 5 * 60_000,
-    placeholderData: (prev) => prev,
-  });
+  const enabled = owners.length > 0;
+  return withPendingLoading(
+    useQuery({
+      queryKey: ["owner-balances", signature],
+      queryFn: () => getOwnerBalances(owners),
+      enabled,
+      staleTime: 5 * 60_000,
+      refetchInterval: 5 * 60_000,
+      placeholderData: (prev) => prev,
+    }),
+    enabled,
+  );
 }

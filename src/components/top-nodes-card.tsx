@@ -5,6 +5,7 @@ import { Button } from "@aleph-front/ds/button";
 import { Card } from "@aleph-front/ds/card";
 import { StatusDot } from "@aleph-front/ds/status-dot";
 import { Skeleton } from "@aleph-front/ds/ui/skeleton";
+import { Spinner } from "@aleph-front/ds/ui/spinner";
 import { CardHeader } from "@/components/card-header";
 import { useNodes } from "@/hooks/use-nodes";
 import { truncateHash } from "@/lib/format";
@@ -19,7 +20,7 @@ function barColor(status: string): string {
 }
 
 export function TopNodesCard() {
-  const { data: nodes, isLoading } = useNodes();
+  const { data: nodes, isLoading, isError } = useNodes();
 
   if (isLoading) {
     return (
@@ -28,11 +29,33 @@ export function TopNodesCard() {
           title="Top Nodes"
           info="Nodes ranked by number of VMs currently assigned"
         />
+        <p
+          className="mb-3 flex items-center gap-2 text-xs text-muted-foreground/60"
+          role="status"
+          aria-label="Loading top nodes"
+        >
+          <Spinner className="size-3.5" />
+          Loading nodes…
+        </p>
         <div className="space-y-3">
           {Array.from({ length: 5 }, (_, i) => (
             <Skeleton key={i} className="h-10 w-full" />
           ))}
         </div>
+      </Card>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Card padding="lg" className="flex-1">
+        <CardHeader
+          title="Top Nodes"
+          info="Nodes ranked by number of VMs currently assigned"
+        />
+        <p className="text-sm text-muted-foreground">
+          Nodes data is temporarily unavailable.
+        </p>
       </Card>
     );
   }

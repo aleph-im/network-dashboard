@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Skeleton } from "@aleph-front/ds/ui/skeleton";
+import { Spinner } from "@aleph-front/ds/ui/spinner";
 import {
   TooltipProvider,
   Tooltip,
@@ -129,7 +130,13 @@ function StatCard({
         ) : null}
       </div>
       {isLoading ? (
-        <Skeleton className="mt-3 h-11 w-24" />
+        <div className="mt-3 space-y-1.5" role="status" aria-label="Loading">
+          <Skeleton className="h-11 w-24" />
+          <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground/50">
+            <Spinner className="size-3" />
+            Loading…
+          </p>
+        </div>
       ) : unavailable ? (
         <p
           aria-label="Data unavailable"

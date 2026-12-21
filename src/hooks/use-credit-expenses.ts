@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { getCreditExpenses } from "@/api/client";
+import { withPendingLoading } from "@/lib/query";
 
 export type CreditRange = "24h" | "7d" | "30d";
 
@@ -26,12 +27,16 @@ export function getStableExpenseRange(seconds: number): {
 }
 
 export function useCreditExpenses(startDate: number, endDate: number) {
-  return useQuery({
-    queryKey: ["credit-expenses", startDate, endDate],
-    queryFn: () => getCreditExpenses(startDate, endDate),
-    staleTime: 5 * 60_000,
-    refetchInterval: false,
-    enabled: startDate > 0 && endDate > startDate,
-    placeholderData: keepPreviousData,
-  });
+  const enabled = startDate > 0 && endDate > startDate;
+  return withPendingLoading(
+    useQuery({
+      queryKey: ["credit-expenses", startDate, endDate],
+      queryFn: () => getCreditExpenses(startDate, endDate),
+      staleTime: 5 * 60_000,
+      refetchInterval: false,
+      enabled,
+      placeholderData: keepPreviousData,
+    }),
+    enabled,
+  );
 }

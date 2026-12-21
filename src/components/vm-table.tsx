@@ -15,6 +15,7 @@ import { Checkbox } from "@aleph-front/ds/checkbox";
 import { Slider } from "@aleph-front/ds/slider";
 import { Input } from "@aleph-front/ds/input";
 import { Skeleton } from "@aleph-front/ds/ui/skeleton";
+import { Spinner } from "@aleph-front/ds/ui/spinner";
 import { usePagination } from "@/hooks/use-pagination";
 import { TablePagination } from "@/components/table-pagination";
 import { useVMs, useVMLookup } from "@/hooks/use-vms";
@@ -493,7 +494,11 @@ export function VMTable({
 
   if (isLoading) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-3" role="status" aria-label="Loading VMs">
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner className="size-4" />
+          Loading virtual machines…
+        </p>
         {Array.from({ length: 8 }, (_, i) => (
           <Skeleton key={i} className="h-12 w-full" />
         ))}
