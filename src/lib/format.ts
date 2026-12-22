@@ -75,6 +75,10 @@ export function explorerWalletUrl(address: string): string {
   return `https://explorer.aleph.cloud/address/ETH/${address}`;
 }
 
+export function explorerMessageUrl(hash: string, type = "STORE"): string {
+  return `https://explorer.aleph.cloud/message/${type}/${hash}`;
+}
+
 export function etherscanTxUrl(txHash: string): string {
   return `https://etherscan.io/tx/${txHash}`;
 }
