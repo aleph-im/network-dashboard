@@ -29,6 +29,9 @@ src/
 │   │   └── page.tsx        # Changelog page (version history)
 │   ├── credits/
 │   │   └── page.tsx        # Credits page (credit flow diagram, recipient table)
+│   ├── runtimes/
+│   │   ├── page.tsx        # VM Images & Runtimes catalog page (filters, summary, table, detail)
+│   │   └── page.test.tsx   # Page loading / error / data smoke tests
 │   ├── issues/
 │   │   └── page.tsx        # Issues page (scheduling discrepancies, VM/Node perspectives)
 │   ├── wallet/
@@ -42,8 +45,10 @@ src/
 ├── api/
 │   ├── types.ts            # Scheduler entity types + Aleph Message API types
 │   ├── credit-types.ts     # Credit expense + distribution types (wire + app)
-│   ├── client.ts           # API client (/api/v1 + api2.aleph.im) with snake→camel transform
-│   └── client.url.test.ts  # Unit tests: getVMs URL construction, cutoff-bounded waves, search lookup
+│   ├── vm-images-types.ts  # vm-images aggregate + STORE + runtime manifest types
+│   ├── client.ts           # API client (/api/v1 + api2.aleph.im) with snake→camel transform; getVmImages/getStoreMessage/getRuntimeManifest
+│   ├── client.url.test.ts  # Unit tests: getVMs URL construction, cutoff-bounded waves, search lookup
+│   └── client.vm-images.test.ts # Unit tests: vm-images aggregate + STORE/manifest resolution
 ├── changelog.ts             # Version history data (CURRENT_VERSION + CHANGELOG array)
 ├── hooks/
 │   ├── use-nodes.ts        # useNodes, useNode (30s/15s polling)
@@ -55,6 +60,8 @@ src/
 │   ├── use-wallet.ts       # useWalletNodes, useWalletVMs, useWalletActivity, useAuthorizations
 │   ├── use-credit-expenses.ts # useCreditExpenses — credit expense messages from api2
 │   ├── use-node-state.ts   # useNodeState — corechannel CCN/CRN aggregate
+│   ├── use-vm-images.ts    # useVmImages — vm-images catalog aggregate (5min poll)
+│   ├── use-runtime-manifest.ts # useRuntimeDetail — lazy STORE + manifest resolution (infinite cache)
 │   ├── use-node-locations.ts  # useNodeLocations — joins live node state with build-time location snapshot
 │   ├── use-debounce.ts     # useDebounce hook (generic, configurable delay)
 │   └── use-pagination.ts   # usePagination hook (client-side page/pageSize state + slice)
@@ -81,6 +88,12 @@ src/
 │   ├── vm-table.test.tsx   # Smoke test: owner filter debounce + URL persistence + retention window (default 7d + lookup bypass + initialRetention)
 │   ├── vm-detail-panel.tsx # VM detail side panel (quick-peek)
 │   ├── vm-detail-view.tsx  # VM full-width detail view (?view= param)
+│   ├── runtime-summary-bar.tsx # Runtime catalog counts + current defaults strip
+│   ├── runtime-table.tsx   # Unified runtime catalog table + mobile cards + status badges
+│   ├── runtime-detail-panel.tsx # Runtime detail panel with lazy STORE/manifest metadata
+│   ├── runtime-detail-panel.test.tsx # Detail rendering / manifest error tests
+│   ├── runtime-table.test.tsx # Table loading / badges / selection tests
+│   ├── runtime-summary-bar.test.tsx # Summary loading / counts / defaults tests
 │   ├── issues-vm-table.tsx # Issues page: VM perspective table + detail panel
 │   ├── issues-node-table.tsx # Issues page: Node perspective table + detail panel
 │   ├── credit-flow-diagram.tsx  # SVG flow diagram with particle animation + gradient paths
@@ -92,6 +105,8 @@ src/
 ├── lib/
 │   ├── filters.ts          # Filter pipeline: textSearch, countByStatus, applyNodeAdvancedFilters, applyVmAdvancedFilters
 │   ├── filters.test.ts     # Filter unit tests (32 tests)
+│   ├── vm-images.ts        # vm-images catalog classification, defaults, provenance, filtering + tests
+│   ├── vm-images.test.ts   # Catalog builder / filter / provenance unit tests
 │   ├── compute-units.ts    # Compute Unit derivation: computeNodeCuTotal (capacity = limiting resource), computeNodeCu(node, vms) → { total, used, available, isGpu } | null; available = scarcest free resource, used = total - available; standard 1vCPU/2GB/20GB, GPU 1vCPU/6GB/60GB
 │   ├── credit-distribution.ts  # Credit expense distribution logic (computeDistributionSummary, distributeExpense)
 │   ├── credit-distribution.test.ts # Distribution unit tests
@@ -165,6 +180,18 @@ Dashboard on `http://localhost:3000` lists all active previews with links. State
 
 **Key files:** `src/lib/query.ts`, `src/lib/navigation-pending.ts`, `src/components/route-loading.tsx`, `src/components/app-shell.tsx`, `src/components/stats-bar.tsx`, `src/hooks/`
 **Notes:** The old page unmounts while `RouteLoading` is shown; its React Query fetches continue into the cache (no cancellation). `useOverviewStats` composes shared nodes/7d-VMs caches so navigating back to Overview within 30s usually renders data with no loader at all.
+
+### VM Images / Runtimes Catalog (Decision #125)
+
+**Context:** The `vm-images` aggregate on `api2.aleph.im` (curator `0xFba561a84A537fCaa567bb7A2257e7142701ae2A`) is the live catalog of published rootfs images, Python runtimes, confidential firmware, SEV-SNP instance runtimes, and V-PROGRAM runtime manifests. The brief is `docs/plans/2026-12-22-vm-images-runtime-catalog-design.md`.
+
+**Approach:** `getVmImages()` fetches the aggregate via `getAlephBaseUrl()`; `buildVmImagesCatalog()` in `src/lib/vm-images.ts` flattens the known sections plus any future unknown sections (as category `other`, never dropped) into `VmImageEntry[]` and `VmImageDefaults`. Classification is derived from section + key prefix (not hardcoded versions): `instance_runtimes` `snp-*`/`snp-gpu-*` get platform `sev_snp` and GPU flag; `vprogram_runtimes` prefixes map to `aleph.exec/1` / `aleph.compose/1` contracts, `sev_snp`/`tdx` platforms, and GPU flag. Default badges come from `defaults.rootfs/runtime/firmware/instance_runtime` + `vprogram_contracts`/`vprogram_gpu_contracts`; deprecated entries remain visible and badged. Description parsing fills a compact version/provenance hint for the list; manifest detail shows authoritative fields. `useVmImages()` polls every 5 min with `withPendingLoading`.
+
+**Lazy detail resolution:** The table uses aggregate metadata only. Opening a row mounts `RuntimeDetailPanel`, which calls `useRuntimeDetail(entry)` (`src/hooks/use-runtime-manifest.ts`): `getStoreMessage(entry.hash)` resolves the STORE message via `/api/v0/messages.json?hashes=...`; for `instance_runtime`/`vprogram_runtime` it then fetches `getStoreContentUrl(message)` — `/api/v0/storage/raw/<item_hash>` for `storage`, `https://ipfs.aleph.im/ipfs/<item_hash>` for `ipfs` — and parses the JSON manifest (`aleph-instance-runtime` / `aleph-vprogram-runtime`). Cache key `["runtime-detail", hash]` with `staleTime: Infinity` because STORE content is immutable. Manifest failures are stored in `manifestError` and rendered as an inline warning while the STORE message and catalog metadata remain visible; a STORE lookup failure is a query error rendered inline too.
+
+**UI:** `RuntimeSummaryBar` shows total/active/deprecated, five category counts, and a current-defaults card. `/runtimes` uses `FilterToolbar` (category tabs + search across key/name/description/hash) and `FilterPanel` (contract select for V-PROGRAM entries, show-deprecated checkbox) over `RuntimeTable` (sortable columns Key/Name/Category/Platform-contract/Version/Hash/Status, `Default`/`Deprecated`/`Active` badges, copyable STORE hash + explorer/API links, mobile `MobileTableCardRow` cards). The detail panel lists manifest/stored provenance: format/name/version/platform/workload/attestation, source repo/rev/build, boot CPU models/kernel hashes/roothash/cmdline, bundle ref/sha256/size/members, GPU vendor/driver/archs/boards, and TDX `mrtd`/`rtmr1`/`rtmr2`.
+
+**Key files:** `src/api/vm-images-types.ts`, `src/api/client.ts`, `src/lib/vm-images.ts`, `src/hooks/use-vm-images.ts`, `src/hooks/use-runtime-manifest.ts`, `src/components/runtime-summary-bar.tsx`, `src/components/runtime-table.tsx`, `src/components/runtime-detail-panel.tsx`, `src/app/runtimes/page.tsx`
 
 ### Progressive Loading from Multiple APIs
 
