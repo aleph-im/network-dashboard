@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getAddressCosts } from "@/api/client";
+import {
+  getAddressCosts,
+  getAddressCreditBalance,
+} from "@/api/client";
 
-describe("getAddressCosts", () => {
+describe("getAddressCosts / getAddressCreditBalance", () => {
   const fetchSpy = vi.fn();
 
   beforeEach(() => {
@@ -77,6 +80,52 @@ describe("getAddressCosts", () => {
 
     await expect(getAddressCosts("0xbad")).rejects.toThrow(
       /has no numeric summary/,
+    );
+  });
+
+  it("fetches the address credit balance", async () => {
+    fetchSpy.mockResolvedValue(
+      jsonResponse({
+        balance: 0.0,
+        credit_balance: 5_584_807_591,
+      }),
+    );
+
+    const balance = await getAddressCreditBalance("0xwallet");
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "http://aleph.test/api/v0/addresses/0xwallet/balance",
+    );
+    expect(balance).toBe(5_584_807_591);
+  });
+
+  it("accepts a string credit_balance and defaults missing to zero", async () => {
+    fetchSpy.mockResolvedValue(
+      jsonResponse({ credit_balance: "5584807591" }),
+    );
+    await expect(getAddressCreditBalance("0xwallet")).resolves.toBe(
+      5_584_807_591,
+    );
+
+    fetchSpy.mockResolvedValue(jsonResponse({ balance: 0 }));
+    await expect(getAddressCreditBalance("0xempty")).resolves.toBe(0);
+  });
+
+  it("throws on a non-OK balance response", async () => {
+    fetchSpy.mockResolvedValue(jsonResponse({}, 500));
+
+    await expect(getAddressCreditBalance("0xbad")).rejects.toThrow(
+      /Aleph API error: 500 for balance of 0xbad/,
+    );
+  });
+
+  it("throws when credit_balance is not numeric", async () => {
+    fetchSpy.mockResolvedValue(
+      jsonResponse({ credit_balance: "nope" }),
+    );
+
+    await expect(getAddressCreditBalance("0xbad")).rejects.toThrow(
+      /has no numeric credit_balance/,
     );
   });
 });

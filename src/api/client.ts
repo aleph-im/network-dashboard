@@ -2,6 +2,7 @@ import type {
   AddressCosts,
   AlephMessage,
   AlephMessageInfo,
+  ApiAddressBalanceResponse,
   ApiAddressCostsResponse,
   ApiGpu,
   ApiHistoryRow,
@@ -481,6 +482,27 @@ export async function getAddressCosts(address: string): Promise<AddressCosts> {
     creditRatePerSecond,
     resourceCount,
   };
+}
+
+export async function getAddressCreditBalance(
+  address: string,
+): Promise<number> {
+  const url =
+    `${getAlephBaseUrl()}/api/v0/addresses/${encodeURIComponent(address)}/balance`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(
+      `Aleph API error: ${res.status} for balance of ${address}`,
+    );
+  }
+  const raw = (await res.json()) as ApiAddressBalanceResponse;
+  const creditBalance = Number(raw.credit_balance ?? 0);
+  if (!Number.isFinite(creditBalance)) {
+    throw new Error(
+      `Aleph API balance response for ${address} has no numeric credit_balance`,
+    );
+  }
+  return creditBalance;
 }
 
 const HASHES_PER_BATCH = 100;

@@ -20,7 +20,7 @@ export const CHANGELOG: VersionEntry[] = [
     changes: [
       {
         type: "feature",
-        text: "Wallet pages now show a Credits consumption card: total credits consumed by the wallet's resources all time with a USD equivalent, plus the current burn rate in credits/sec and USD per hour/day, and the resource count. Data comes from the Aleph costs API and refreshes with the wallet Refresh action.",
+        text: "Wallet pages now show a Credits consumption card: total credits consumed by the wallet's resources all time with a USD equivalent, remaining credit balance with its USD equivalent, the current burn rate in credits/sec and USD per hour/day, estimated days left at that rate, and the resource count. Data comes from the Aleph costs and balance APIs and refreshes with the wallet Refresh action.",
       },
     ],
   },

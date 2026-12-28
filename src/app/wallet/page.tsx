@@ -42,6 +42,7 @@ const WALLET_QUERY_KEYS = [
   "wallet-vms",
   "wallet-activity",
   "wallet-costs",
+  "wallet-credit-balance",
   "authorizations",
   "credit-expenses",
   "node-state",

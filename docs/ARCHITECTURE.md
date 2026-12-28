@@ -48,7 +48,7 @@ src/
 │   ├── vm-images-types.ts  # vm-images aggregate + STORE + runtime manifest types
 │   ├── client.ts           # API client (/api/v1 + api2.aleph.im) with snake→camel transform; getVmImages/getStoreMessage/getRuntimeManifest
 │   ├── client.url.test.ts  # Unit tests: getVMs URL construction, cutoff-bounded waves, search lookup
-│   ├── client.costs.test.ts # Unit tests: getAddressCosts URL construction + summary parsing
+│   ├── client.costs.test.ts # Unit tests: getAddressCosts + getAddressCreditBalance URL construction/parsing
 │   └── client.vm-images.test.ts # Unit tests: vm-images aggregate + STORE/manifest resolution
 ├── changelog.ts             # Version history data (CURRENT_VERSION + CHANGELOG array)
 ├── hooks/
@@ -59,7 +59,7 @@ src/
 │   ├── use-health.ts       # useHealth — /health endpoint polling (30s)
 │   ├── use-issues.ts       # useIssues — derived discrepancy data from useVMs + useNodes
 │   ├── use-wallet.ts       # useWalletNodes, useWalletVMs, useWalletActivity, useAuthorizations
-│   ├── use-wallet-costs.ts # useWalletCosts — /api/v0/costs?address= summary (60s poll, 30s stale)
+│   ├── use-wallet-costs.ts # useWalletCosts + useWalletCreditBalance — /costs?address= and /addresses/<addr>/balance (60s poll, 30s stale)
 │   ├── use-credit-expenses.ts # useCreditExpenses — credit expense messages from api2
 │   ├── use-node-state.ts   # useNodeState — corechannel CCN/CRN aggregate
 │   ├── use-vm-images.ts    # useVmImages — vm-images catalog aggregate (5min poll)
@@ -101,7 +101,7 @@ src/
 │   ├── credit-flow-diagram.tsx  # SVG flow diagram with particle animation + gradient paths
 │   ├── credit-recipient-table.tsx # Credit recipient table (DS Table, FilterToolbar, sortable columns)
 │   ├── credit-summary-bar.tsx # Credit summary stat cards
-│   ├── wallet-credits-consumption-card.tsx # Wallet Credits consumption card (all-time consumed + current burn rate)
+│   ├── wallet-credits-consumption-card.tsx # Wallet Credits consumption card (consumed, balance, current rate, days left)
 │   ├── wallet-credits-consumption-card.test.tsx # Card loading/data/error state tests
 │   ├── world-map-card.tsx  # Mercator world map with per-node SVG dots
 │   ├── resource-bar.tsx    # CPU/memory/disk usage bar
@@ -115,8 +115,8 @@ src/
 │   ├── credit-distribution.ts  # Credit expense distribution logic (computeDistributionSummary, distributeExpense)
 │   ├── credit-distribution.test.ts # Distribution unit tests
 │   ├── format.ts           # relativeTime, relativeTimeFromUnix, truncateHash, formatPercent, formatDateTime, formatCpuLabel, formatGpuLabel, formatAleph, explorerWalletUrl
-│   ├── credits.ts          # formatWalletCosts — consumed credits/rate → credits, USD, USD/hr, USD/day
-│   ├── credits.test.ts     # Unit tests for wallet costs formatting
+│   ├── credits.ts          # formatWalletCosts/formatWalletBalance — consumed, balance, rate, USD, days left
+│   ├── credits.test.ts     # Unit tests for wallet costs/balance formatting
 │   ├── status-map.ts       # Status-to-visual maps: nodeStatusToDot(), NODE_STATUS_VARIANT, VM_STATUS_VARIANT, MESSAGE_TYPE_VARIANT
 │   ├── world-map-projection.ts  # Web Mercator + equirectangular projection factories + deterministic per-hash scatter (mulberry32 + FNV-1a)
 │   ├── world-map-resolution.ts  # Multiaddr/hostname parsing helpers (used by build-time snapshot)
@@ -421,9 +421,9 @@ Wallet (`["wallet-vms", …]`, `["wallet-activity", …]`) and credit-expense (`
 ### Wallet View — Cross-API Entity Page
 
 **Context:** Ops needs to investigate a specific wallet's resources and activity across the scheduler and Aleph network.
-**Approach:** `/wallet?address=0x...` page combines data from scheduler API (nodes filtered by owner, VMs cross-referenced by hash), api2 messages endpoint (VM ownership via sender, activity timeline), api2 authorization endpoints (granted/received permissions), the rewards layer (Node revenue + history), and the Aleph costs API (`/api/v0/costs?address=`). `useWalletNodes()` filters existing `useNodes()` cache — no extra API call. `useWalletVMs()` fetches message hashes from api2 then cross-references against `useVMs({ sender: address }, { enabled: address.length > 0 })` for scheduler status (small sender-filtered query, not the full fleet). Activity section has a manual refresh button (invalidates React Query cache) for live troubleshooting. All wallet addresses in the dashboard (node owner, permission addresses) are clickable `<Link>`s to the wallet view, enabling wallet-to-wallet navigation. Below the summary stats sits `WalletCreditsConsumptionCard` (Decision #130), which reads `getAddressCosts(address)` → `/api/v0/costs?address=<addr>` and shows all-time consumed credits + USD equivalent, current burn rate (credits/sec → USD/hr/day), and resource count; `useWalletCosts` polls at 60s with 30s stale and its `"wallet-costs"` key is in `WALLET_QUERY_KEYS` so the page Refresh invalidates it.
+**Approach:** `/wallet?address=0x...` page combines data from scheduler API (nodes filtered by owner, VMs cross-referenced by hash), api2 messages endpoint (VM ownership via sender, activity timeline), api2 authorization endpoints (granted/received permissions), the rewards layer (Node revenue + history), and the Aleph costs API (`/api/v0/costs?address=`). `useWalletNodes()` filters existing `useNodes()` cache — no extra API call. `useWalletVMs()` fetches message hashes from api2 then cross-references against `useVMs({ sender: address }, { enabled: address.length > 0 })` for scheduler status (small sender-filtered query, not the full fleet). Activity section has a manual refresh button (invalidates React Query cache) for live troubleshooting. All wallet addresses in the dashboard (node owner, permission addresses) are clickable `<Link>`s to the wallet view, enabling wallet-to-wallet navigation. Below the summary stats sits `WalletCreditsConsumptionCard` (Decision #130), which reads `getAddressCosts(address)` → `/api/v0/costs?address=<addr>` for all-time consumed credits + USD, current burn rate + USD/hr/day, and resource count, plus `getAddressCreditBalance(address)` → `/api/v0/addresses/<addr>/balance` for the `credit_balance` and computed days left (`balance / (rate × 86400)`, `≈ N hr` under a day, `No active consumption` at zero rate, `0 days` at zero balance). Both `useWalletCosts` and `useWalletCreditBalance` poll at 60s with 30s stale, and their `"wallet-costs"` / `"wallet-credit-balance"` keys are in `WALLET_QUERY_KEYS` so page Refresh invalidates them. If the balance lookup fails, the card still shows the consumption/rate blocks with Balance `Unavailable` and Days left `—`; if costs fail, the card shows an unavailable message.
 **Key files:** `src/app/wallet/page.tsx`, `src/hooks/use-wallet.ts`, `src/hooks/use-wallet-costs.ts`, `src/components/wallet-credits-consumption-card.tsx`, `src/lib/credits.ts`, `src/api/client.ts`
-**Notes:** VMs not found in the scheduler show "not tracked" status. Activity items link to Explorer for deep detail. Permissions show inline scope tags (types, channels, post_types, aggregate_keys). No sidebar entry — wallet view is a utility page reached via address links. The costs card formats USD at the documented 1,000,000 credits = $1 face value; `summary.total_consumed_credits` is the authoritative all-time total (per-resource sums can differ; breakdown is deferred in BACKLOG).
+**Notes:** VMs not found in the scheduler show "not tracked" status. Activity items link to Explorer for deep detail. Permissions show inline scope tags (types, channels, post_types, aggregate_keys). No sidebar entry — wallet view is a utility page reached via address links. The costs card formats USD at the documented 1,000,000 credits = $1 face value; `summary.total_consumed_credits` is the authoritative all-time total (per-resource sums can differ; breakdown is deferred in BACKLOG). Days left assumes the current burn rate continues unchanged.
 
 ### Credit Distribution — Shared 24h Cache
 

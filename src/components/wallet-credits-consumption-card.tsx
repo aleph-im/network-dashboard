@@ -2,13 +2,21 @@
 
 import { Card } from "@aleph-front/ds/card";
 import { Skeleton } from "@aleph-front/ds/ui/skeleton";
-import { useWalletCosts } from "@/hooks/use-wallet-costs";
-import { formatWalletCosts } from "@/lib/credits";
+import {
+  useWalletCosts,
+  useWalletCreditBalance,
+} from "@/hooks/use-wallet-costs";
+import { formatWalletBalance, formatWalletCosts } from "@/lib/credits";
 
 export function WalletCreditsConsumptionCard({ address }: { address: string }) {
   const { data, isLoading, isError } = useWalletCosts(address);
+  const {
+    data: creditBalance,
+    isLoading: balanceLoading,
+    isError: balanceError,
+  } = useWalletCreditBalance(address);
 
-  if (isLoading) {
+  if (isLoading || balanceLoading) {
     return (
       <Card padding="md">
         <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -37,6 +45,11 @@ export function WalletCreditsConsumptionCard({ address }: { address: string }) {
   const display = formatWalletCosts(data);
   if (!display) return null;
 
+  const balanceDisplay =
+    creditBalance !== undefined && !balanceError
+      ? formatWalletBalance(creditBalance, data.creditRatePerSecond)
+      : null;
+
   return (
     <Card padding="md">
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -48,36 +61,68 @@ export function WalletCreditsConsumptionCard({ address }: { address: string }) {
         </span>
       </div>
 
-      <div className="flex flex-wrap gap-5">
-        <div className="min-w-[240px] flex-[2]">
+      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
             Total consumed
           </div>
-          <div className="font-mono text-3xl font-semibold tabular-nums">
+          <div className="font-mono text-2xl font-semibold tabular-nums">
             {display.total}
           </div>
-          <div className="mt-1 text-sm text-muted-foreground">
+          <div className="mt-1 text-xs text-muted-foreground">
             {display.totalUsd}
           </div>
         </div>
 
-        <div className="min-w-[180px] flex-1 border-l border-edge pl-4">
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Balance
+          </div>
+          {balanceDisplay ? (
+            <>
+              <div className="font-mono text-2xl font-semibold tabular-nums">
+                {balanceDisplay.balance}
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                {balanceDisplay.balanceUsd}
+              </div>
+            </>
+          ) : (
+            <div className="text-sm text-muted-foreground">
+              Unavailable
+            </div>
+          )}
+        </div>
+
+        <div>
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
             Current rate
           </div>
-          <div className="font-mono text-xl font-semibold tabular-nums">
+          <div className="font-mono text-2xl font-semibold tabular-nums">
             {display.rate}
           </div>
-          <div className="text-xs text-muted-foreground">
+          <div className="mt-1 text-xs text-muted-foreground">
             {display.rateUsd}
+          </div>
+        </div>
+
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Days left
+          </div>
+          <div className="font-mono text-2xl font-semibold tabular-nums">
+            {balanceDisplay ? balanceDisplay.daysLeft : "—"}
+          </div>
+          <div className="mt-1 text-xs text-muted-foreground">
+            at current rate
           </div>
         </div>
       </div>
 
       <p className="mt-3 text-[11px] italic text-muted-foreground opacity-60">
-        All-time credits consumed by resources owned by this wallet, from the
-        Aleph costs API. USD uses the documented $1 per 1M credits face value;
-        the current rate assumes all resources continue running.
+        All-time credits consumed and remaining credit balance from the Aleph
+        APIs. USD uses the documented $1 per 1M credits face value; the current
+        rate and days left assume all resources continue running.
       </p>
     </Card>
   );

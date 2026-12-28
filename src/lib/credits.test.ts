@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatWalletCosts } from "@/lib/credits";
+import { formatWalletBalance, formatWalletCosts } from "@/lib/credits";
 
 describe("formatWalletCosts", () => {
   it("formats total consumed credits, USD equivalent, and current rate", () => {
@@ -51,5 +51,41 @@ describe("formatWalletCosts", () => {
         resourceCount: 0,
       }),
     ).toBeNull();
+  });
+});
+
+describe("formatWalletBalance", () => {
+  it("formats the credit balance, USD equivalent, and days left", () => {
+    const display = formatWalletBalance(
+      5_584_807_591,
+      213.94039036465355,
+    );
+    expect(display?.balance).toBe("5,584,807,591 credits");
+    expect(display?.balanceUsd).toBe("≈ $5,584.81");
+    expect(display?.daysLeft).toBe("≈ 302 days");
+  });
+
+  it("handles a zero balance", () => {
+    const display = formatWalletBalance(0, 213.94);
+    expect(display?.balance).toBe("0 credits");
+    expect(display?.balanceUsd).toBe("≈ $0");
+    expect(display?.daysLeft).toBe("0 days");
+  });
+
+  it("reports no active consumption when the rate is zero", () => {
+    const display = formatWalletBalance(5_000_000, 0);
+    expect(display?.daysLeft).toBe("No active consumption");
+  });
+
+  it("switches to hours when less than a day remains", () => {
+    // 100 credits at 0.003 credits/sec → ~0.386 days → ~9 hr
+    const display = formatWalletBalance(100, 0.003);
+    expect(display?.daysLeft).toBe("≈ 9 hr");
+  });
+
+  it("returns null for negative or invalid values", () => {
+    expect(formatWalletBalance(-1, 1)).toBeNull();
+    expect(formatWalletBalance(1, -1)).toBeNull();
+    expect(formatWalletBalance(Number.NaN, 1)).toBeNull();
   });
 });

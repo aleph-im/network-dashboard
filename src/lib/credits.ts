@@ -3,6 +3,7 @@ import type { AddressCosts } from "@/api/types";
 const CREDITS_PER_USD = 1_000_000;
 const SECONDS_PER_HOUR = 3600;
 const HOURS_PER_DAY = 24;
+const SECONDS_PER_DAY = SECONDS_PER_HOUR * HOURS_PER_DAY;
 
 export type WalletCostsDisplay = {
   /** Exact all-time consumed credits, e.g. `5,647,527,261 credits`. */
@@ -67,5 +68,51 @@ export function formatWalletCosts(
     rateUsd:
       `≈ ${formatUsdAmount(usdPerHour)}/hr · ` +
       `≈ ${formatUsdAmount(usdPerDay)}/day`,
+  };
+}
+
+export type WalletBalanceDisplay = {
+  /** Remaining credit balance, e.g. `5,584,807,591 credits`. */
+  balance: string;
+  /** USD equivalent, e.g. `≈ $5,584.81`. */
+  balanceUsd: string;
+  /** Estimated runway at the current burn rate, e.g. `≈ 302 days`. */
+  daysLeft: string;
+};
+
+/**
+ * Formats the wallet's remaining credit balance and estimated days left at
+ * the current consumption rate. Returns null for invalid inputs.
+ * USD uses the documented 1,000,000 credits = $1 face value.
+ */
+export function formatWalletBalance(
+  creditBalance: number,
+  creditRatePerSecond: number,
+): WalletBalanceDisplay | null {
+  if (
+    !Number.isFinite(creditBalance) ||
+    !Number.isFinite(creditRatePerSecond) ||
+    creditBalance < 0 ||
+    creditRatePerSecond < 0
+  ) {
+    return null;
+  }
+  const balanceUsd = creditBalance / CREDITS_PER_USD;
+  let daysLeft: string;
+  if (creditBalance === 0) {
+    daysLeft = "0 days";
+  } else if (creditRatePerSecond === 0) {
+    daysLeft = "No active consumption";
+  } else {
+    const days = creditBalance / (creditRatePerSecond * SECONDS_PER_DAY);
+    daysLeft =
+      days >= 1
+        ? `≈ ${Math.floor(days)} days`
+        : `≈ ${Math.max(1, Math.round(days * HOURS_PER_DAY))} hr`;
+  }
+  return {
+    balance: `${creditBalance.toLocaleString("en-US")} credits`,
+    balanceUsd: `≈ ${formatUsdAmount(balanceUsd)}`,
+    daysLeft,
   };
 }

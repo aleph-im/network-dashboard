@@ -244,6 +244,10 @@ export type ApiAddressCostsResponse = {
   };
 };
 
+export type ApiAddressBalanceResponse = {
+  credit_balance?: number | string;
+};
+
 // --- Pagination ---
 
 export type PaginationInfo = {
