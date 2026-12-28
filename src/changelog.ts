@@ -11,9 +11,19 @@ export type VersionEntry = {
   changes: ChangeEntry[];
 };
 
-export const CURRENT_VERSION = "0.39.1";
+export const CURRENT_VERSION = "0.39.2";
 
 export const CHANGELOG: VersionEntry[] = [
+  {
+    version: "0.39.2",
+    date: "2026-12-28",
+    changes: [
+      {
+        type: "feature",
+        text: "Wallet pages now show a Credits consumption card: total credits consumed by the wallet's resources all time with a USD equivalent, plus the current burn rate in credits/sec and USD per hour/day, and the resource count. Data comes from the Aleph costs API and refreshes with the wallet Refresh action.",
+      },
+    ],
+  },
   {
     version: "0.39.1",
     date: "2026-12-22",

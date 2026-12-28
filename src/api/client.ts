@@ -1,6 +1,8 @@
 import type {
+  AddressCosts,
   AlephMessage,
   AlephMessageInfo,
+  ApiAddressCostsResponse,
   ApiGpu,
   ApiHistoryRow,
   ApiNodeRow,
@@ -448,6 +450,37 @@ export function getCreditApiBaseUrl(): string {
     process.env["NEXT_PUBLIC_CREDIT_API_URL"] ??
     "https://credit.aleph.im"
   );
+}
+
+export async function getAddressCosts(address: string): Promise<AddressCosts> {
+  const params = new URLSearchParams({ address });
+  const url = `${getAlephBaseUrl()}/api/v0/costs?${params.toString()}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(
+      `Aleph API error: ${res.status} for costs of ${address}`,
+    );
+  }
+  const raw = (await res.json()) as ApiAddressCostsResponse;
+  const totalConsumedCredits = Number(
+    raw.summary?.total_consumed_credits,
+  );
+  const creditRatePerSecond = Number(raw.summary?.total_cost_credit ?? 0);
+  const resourceCount = Number(raw.summary?.resource_count ?? 0);
+  if (
+    !Number.isFinite(totalConsumedCredits) ||
+    !Number.isFinite(creditRatePerSecond) ||
+    !Number.isFinite(resourceCount)
+  ) {
+    throw new Error(
+      `Aleph API costs response for ${address} has no numeric summary`,
+    );
+  }
+  return {
+    totalConsumedCredits,
+    creditRatePerSecond,
+    resourceCount,
+  };
 }
 
 const HASHES_PER_BATCH = 100;

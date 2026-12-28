@@ -227,6 +227,23 @@ export type ApiStats = {
   total_vcpus_capacity: number;
 };
 
+// --- Costs API (api.aleph.im) ---
+
+export type AddressCosts = {
+  totalConsumedCredits: number;
+  /** Current burn rate in credits per second across the address's resources. */
+  creditRatePerSecond: number;
+  resourceCount: number;
+};
+
+export type ApiAddressCostsResponse = {
+  summary?: {
+    total_consumed_credits?: number | string;
+    total_cost_credit?: number | string;
+    resource_count?: number | string;
+  };
+};
+
 // --- Pagination ---
 
 export type PaginationInfo = {
