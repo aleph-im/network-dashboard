@@ -29,6 +29,7 @@ import {
 import { useOwnerRewards } from "@/hooks/use-owner-rewards";
 import { WalletRevenueCard } from "@/components/wallet-revenue-card";
 import { WalletRevenueHistoryCard } from "@/components/wallet-revenue-history-card";
+import { WalletCreditsConsumptionCard } from "@/components/wallet-credits-consumption-card";
 import {
   NODE_STATUS_VARIANT,
   VM_STATUS_VARIANT,
@@ -40,6 +41,8 @@ const WALLET_QUERY_KEYS = [
   "vms",
   "wallet-vms",
   "wallet-activity",
+  "wallet-costs",
+  "wallet-credit-balance",
   "authorizations",
   "credit-expenses",
   "node-state",
@@ -677,6 +680,9 @@ function WalletContent() {
           receivedCount={receivedCount}
         />
       )}
+
+      {/* Credits consumption */}
+      <WalletCreditsConsumptionCard address={address} />
 
       {/* Node Revenue */}
       {rewardsLoading ? (
