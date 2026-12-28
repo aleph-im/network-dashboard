@@ -38,6 +38,7 @@ import {
 import { applySort, type SortDirection } from "@/lib/sort";
 import { VM_STATUS_VARIANT } from "@/lib/status-map";
 import { relativeTime } from "@/lib/format";
+import { paymentTypeMeta } from "@/lib/payment-type";
 import type { VM, VmFilters, VmStatus, VmType } from "@/api/types";
 
 const STATUS_PILLS: { value: VmStatus | undefined; label: string; tooltip?: string }[] = [
@@ -104,6 +105,25 @@ const VM_BASE_SEARCH_FIELDS = (v: VM) => [v.hash, v.allocatedNode, v.name];
 
 const COMPACT_HIDDEN_HEADERS = new Set(["Type", "Node", "Last Updated"]);
 
+function PaymentTypeBadge({ type }: { type: string | null }) {
+  const meta = paymentTypeMeta(type);
+  if (!meta) {
+    return <span className="text-xs text-muted-foreground">{"\u2014"}</span>;
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span>
+          <Badge fill="outline" variant={meta.variant} size="sm">
+            {meta.label}
+          </Badge>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{meta.description}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 function buildColumns(compact?: boolean): Column<VM>[] {
   const all: Column<VM>[] = [
   {
@@ -163,6 +183,12 @@ function buildColumns(compact?: boolean): Column<VM>[] {
     ),
     sortable: true,
     sortValue: (r) => r.type,
+  },
+  {
+    header: "Payment",
+    accessor: (r) => <PaymentTypeBadge type={r.paymentType} />,
+    sortable: true,
+    sortValue: (r) => paymentTypeMeta(r.paymentType)?.label ?? "",
   },
   {
     header: "Node",

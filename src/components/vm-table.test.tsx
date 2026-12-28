@@ -256,3 +256,29 @@ describe("VMTable — retention window", () => {
     expect(useVMLookupMock).not.toHaveBeenCalledWith("special", true);
   });
 });
+
+describe("VMTable — payment column", () => {
+  beforeEach(() => {
+    useVMsMock.mockReset();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("renders readable payment type badges for Credits, Hold and PYG", () => {
+    const recent = new Date(Date.now() - 86_400_000).toISOString();
+    const vms = [
+      makeVm({ hash: "vm-credit", paymentType: "credits", updatedAt: recent }),
+      makeVm({ hash: "vm-hold", paymentType: "holder_tier", updatedAt: recent }),
+      makeVm({ hash: "vm-pyg", paymentType: "pay_as_you_go", updatedAt: recent }),
+    ];
+    useVMsMock.mockReturnValue({ data: vms, isLoading: false });
+
+    renderWithQuery(<VMTable onSelectVM={() => {}} />);
+
+    expect(screen.getByText("Payment")).toBeInTheDocument();
+    expect(screen.getByText("Credits")).toBeInTheDocument();
+    expect(screen.getByText("Hold")).toBeInTheDocument();
+    expect(screen.getByText("PYG")).toBeInTheDocument();
+  });
+});

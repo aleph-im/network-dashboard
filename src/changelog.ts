@@ -11,9 +11,19 @@ export type VersionEntry = {
   changes: ChangeEntry[];
 };
 
-export const CURRENT_VERSION = "0.39.0";
+export const CURRENT_VERSION = "0.39.1";
 
 export const CHANGELOG: VersionEntry[] = [
+  {
+    version: "0.39.1",
+    date: "2026-12-22",
+    changes: [
+      {
+        type: "ui",
+        text: "VMs list gains a sortable **Payment** column showing each VM's payment path as a badge — Credits, Hold (holder tier), or PYG (pay as you go) — with a tooltip explaining each; VMs with no reported payment type show a dash.",
+      },
+    ],
+  },
   {
     version: "0.39.0",
     date: "2026-12-22",
