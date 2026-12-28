@@ -2,6 +2,7 @@ export type NavIconName =
   | "grid"
   | "server"
   | "cpu"
+  | "runtimes"
   | "coins"
   | "revenue"
   | "network"
@@ -30,9 +31,10 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     id: "resources",
     title: "Resources",
     items: [
-      { label: "Nodes",   href: "/nodes",   icon: "server" },
-      { label: "VMs",     href: "/vms",     icon: "cpu" },
-      { label: "Credits", href: "/credits", icon: "coins" },
+      { label: "Nodes",    href: "/nodes",    icon: "server" },
+      { label: "VMs",      href: "/vms",      icon: "cpu" },
+      { label: "Runtimes", href: "/runtimes", icon: "runtimes" },
+      { label: "Credits",  href: "/credits",  icon: "coins" },
       { label: "Revenue", href: "/revenue", icon: "revenue" },
     ],
   },

@@ -11,9 +11,19 @@ export type VersionEntry = {
   changes: ChangeEntry[];
 };
 
-export const CURRENT_VERSION = "0.38.4";
+export const CURRENT_VERSION = "0.39.0";
 
 export const CHANGELOG: VersionEntry[] = [
+  {
+    version: "0.39.0",
+    date: "2026-12-22",
+    changes: [
+      {
+        type: "feature",
+        text: "New \"VM Images & Runtimes\" page under Resources showing the published `vm-images` catalog: rootfs images, program runtimes, firmwares, SEV-SNP instance runtimes, and V-PROGRAM runtimes with their current defaults, deprecation status, platform/contract/GPU support, version/provenance, and copyable STORE hashes linking to Explorer and the raw API. Category tabs, search, workload-contract filter, and a show-deprecated toggle make the catalog scannable on desktop and mobile. Opening a runtime lazily resolves its STORE message and manifest to show source/build provenance, boot spec, attestation, bundle details, GPU support, and TDX measurements.",
+      },
+    ],
+  },
   {
     version: "0.38.4",
     date: "2026-12-21",

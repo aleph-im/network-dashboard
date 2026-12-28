@@ -19,11 +19,19 @@ import type {
   VmDetail,
   VmFilters,
 } from "@/api/types";
+import type {
+  ApiStoreMessage,
+  RawVmImagesAggregate,
+  RuntimeManifest,
+  StoreMessageInfo,
+  VmImagesCatalog,
+} from "@/api/vm-images-types";
 import {
   applyRetentionWindow,
   dropStaleRemovedNodes,
   retentionCutoffMs,
 } from "@/lib/filters";
+import { buildVmImagesCatalog } from "@/lib/vm-images";
 
 export function getBaseUrl(): string {
   if (typeof window !== "undefined") {
@@ -839,6 +847,108 @@ export async function getBuyflow(): Promise<BuyflowData> {
     throw new Error("buyflow aggregate is empty");
   }
   return buyflow;
+}
+
+// Curator wallet publishing the `vm-images` aggregate (VM image / runtime
+// catalog). Updated manually by the Aleph Cloud team after runtime releases.
+export const VM_IMAGES_SENDER =
+  "0xFba561a84A537fCaa567bb7A2257e7142701ae2A";
+export const VM_IMAGES_AGGREGATE_KEY = "vm-images";
+const IPFS_GATEWAY = "https://ipfs.aleph.im/ipfs";
+
+export async function getVmImages(): Promise<VmImagesCatalog> {
+  const url =
+    `${getAlephBaseUrl()}/api/v0/aggregates/${VM_IMAGES_SENDER}.json` +
+    `?keys=${VM_IMAGES_AGGREGATE_KEY}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(
+      `Aleph API error: ${res.status} for vm-images aggregate`,
+    );
+  }
+  const body = (await res.json()) as {
+    data?: { "vm-images"?: RawVmImagesAggregate };
+  };
+  const raw = body.data?.[VM_IMAGES_AGGREGATE_KEY] ?? {};
+  return buildVmImagesCatalog(raw);
+}
+
+export async function getStoreMessage(
+  hash: string,
+): Promise<StoreMessageInfo> {
+  const res = await fetch(getStoreMessageApiUrl(hash));
+  if (!res.ok) {
+    throw new Error(`Aleph API error: ${res.status} for messages.json`);
+  }
+  const data = (await res.json()) as { messages?: ApiStoreMessage[] };
+  const messages = data.messages ?? [];
+  const msg =
+    messages.find((m) => m.item_hash === hash) ?? messages[0];
+  if (!msg) {
+    throw new Error(`STORE message ${hash} not found`);
+  }
+  if (msg.type !== "STORE") {
+    throw new Error(`Message ${hash} is not a STORE message`);
+  }
+  const content = msg.content ?? {};
+  const itemHash =
+    typeof content.item_hash === "string" ? content.item_hash : "";
+  const itemType =
+    typeof content.item_type === "string" ? content.item_type : "";
+  if (!itemHash || !itemType) {
+    throw new Error(
+      `STORE message ${hash} is missing content item_hash/item_type`,
+    );
+  }
+  const timeSec =
+    typeof content.time === "number"
+      ? content.time
+      : typeof msg.time === "number"
+        ? msg.time
+        : null;
+  return {
+    messageHash: msg.item_hash,
+    itemHash,
+    itemType,
+    address: typeof content.address === "string" ? content.address : null,
+    timeSec,
+    mimeType: typeof content.mime_type === "string" ? content.mime_type : null,
+  };
+}
+
+export function getStoreMessageApiUrl(hash: string): string {
+  return `${getAlephBaseUrl()}/api/v0/messages.json?hashes=${encodeURIComponent(hash)}`;
+}
+
+export function getStoreContentUrl(message: StoreMessageInfo): string | null {
+  if (!message.itemHash) return null;
+  if (message.itemType === "storage") {
+    return `${getAlephBaseUrl()}/api/v0/storage/raw/${message.itemHash}`;
+  }
+  if (message.itemType === "ipfs") {
+    return `${IPFS_GATEWAY}/${message.itemHash}`;
+  }
+  return null;
+}
+
+export async function getRuntimeManifest(
+  message: StoreMessageInfo,
+): Promise<RuntimeManifest> {
+  const url = getStoreContentUrl(message);
+  if (!url) {
+    throw new Error(
+      `Unsupported STORE item type: ${message.itemType || "unknown"}`,
+    );
+  }
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Aleph content API error: ${res.status}`);
+  }
+  const data = (await res.json()) as unknown;
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("Runtime manifest is not a JSON object");
+  }
+  return data as RuntimeManifest;
 }
 
 export async function getMessagesByHashes(

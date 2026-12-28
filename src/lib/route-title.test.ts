@@ -6,6 +6,7 @@ describe("routeTitle", () => {
     ["/", "Overview"],
     ["/nodes", "Nodes"],
     ["/vms", "VMs"],
+    ["/runtimes", "Runtimes"],
     ["/credits", "Credit Expenses"],
     ["/network", "Network Graph"],
     ["/status", "Network Health"],
